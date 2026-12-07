@@ -1,0 +1,206 @@
+# _MOTORES_.EXECUTAVEL — build local e release de projetos
+
+## Objetivo
+
+Gerar executáveis a partir do projeto atualmente aberto na hen Basic IDE. A
+configuração e os artefatos de preparação ficam dentro do próprio projeto.
+O build local usa `.hen/executavel/`; o Release remoto usa exclusivamente
+`.hen/release/`. Nenhum build é executado contra a pasta de instalação da IDE.
+
+## Fluxos
+
+### Build local
+
+1. A aba Executável salva nome, versão, ícone e arquivo Python de entrada.
+   O painel também permite editar o `.gitignore` real da raiz do projeto.
+   Salvar não executa `pip freeze`; isso fica no Auto-detectar em segundo plano.
+2. ExecutavelExplorer identifica a `.venv` do projeto ativo e pode gerar
+   `requirements.txt`, árvore de arquivos, imports ocultos e dados de runtime.
+   A auto-detecção roda em segundo plano para manter a interface responsiva e
+   aplica as regras atuais do `.gitignore`.
+3. `venv_projeto.py` verifica PyInstaller executando cada interpretador na ordem:
+   primeiro a `.venv` do projeto; depois `appdata.python_compartilhado`
+   (`%APPDATA%\hen\_venv_hen_\`).
+4. Quando encontrado, PyInstaller é executado com o Python do mesmo ambiente.
+   A venv de desenvolvimento da IDE e `sys.executable` não são fallback do
+   build local.
+5. Somente se PyInstaller faltar nas duas venvs, `pyinstaller` e
+   `pyinstaller-versionfile` são instalados na `.venv` do projeto; o build
+   também usa o Python do projeto.
+6. O `.spec` é gerado para o projeto. No fallback compartilhado, o
+   `site-packages` do projeto é fornecido somente ao `Analysis.pathex` para
+   localizar as dependências do aplicativo. O processo do PyInstaller mantém
+   o Python compartilhado e não recebe `PYTHONPATH` do projeto.
+7. PyInstaller grava o resultado em `dist/` (`--onefile` ou pasta onedir).
+
+O build local inclui metadados de distribuição dos pacotes listados em
+`.hen/executavel/requirements.txt`. O workflow remoto usa os pacotes de
+`.hen/release/requirements.txt`, gerado somente a partir de
+`.hen/release/release.json`. Isso atende dependências que consultam a própria
+versão em tempo de execução, como PyMatting. No build local com PyInstaller
+compartilhado, o `.spec` consulta os metadados no `site-packages` do projeto,
+sem alterar o ambiente compartilhado.
+
+O `.gitignore` é relido no Auto-detectar e na geração do `.spec`. Ele filtra a
+varredura e os arquivos de dados auto-detectados; não há exclusão automática por
+nome com sublinhado, ponto, `build`, `dist`, `venv` ou `node_modules`. Se esses
+caminhos não devem entrar na varredura, precisam constar no `.gitignore`.
+
+Em **Arquivos / Pastas extras**, a seleção manual de um item ignorado ou maior
+que 50 MB pede confirmação explícita. A confirmação fica salva junto ao item
+na configuração do modo ativo. Isso não edita o `.gitignore` nem força `git add`.
+No modo Local, a exceção permite incluir o item no bundle local. No Release,
+arquivos ignorados são recusados antes do envio porque o GitHub Actions só pode
+usar arquivos presentes no checkout; a IDE não os força para o repositório.
+Imports Python necessários ao ponto de entrada continuam sob análise do
+PyInstaller — `.gitignore` não equivale a `Analysis.excludes`.
+
+O build local não exige Git nem sessão GitHub.
+PySide6 e as demais dependências do aplicativo não são instaladas nas venvs
+compartilhadas pela rotina de build; elas continuam sendo responsabilidade da
+`.venv` do projeto.
+
+### Release GitHub
+
+1. Usa `.hen/release/release.json`, grava seus pacotes em
+   `.hen/release/requirements.txt` e gera o script autônomo
+   `.hen/release/build_ci.py` junto com
+   `.github/workflows/release-executavel.yml`. A configuração local nunca é
+   lida pelo workflow ou pelo script CI.
+2. Prepara apenas os arquivos do release com `git add -f`; o commit limita-se a
+   esses caminhos para não incluir alterações staged sem relação com o executável.
+3. Cria uma tag anotada e publica branch/tag com a sessão `config_github()`.
+   `GerenciadorGit.executar_autenticado()` usa o helper temporário existente.
+4. O workflow roda em `windows-latest`, cria sempre um `.exe` standalone com
+   `--onefile` e publica esse arquivo diretamente como release no GitHub.
+   A opção onefile/onedir continua controlando apenas o build local.
+
+Na primeira entrada no modo Release, a IDE cria `release.json` com metadados
+leves do Local (nome, versão, arquivo inicial, ícone, imports ocultos e
+requirements), sem copiar `add_data` ou pastas pesadas. **Copiar configuração
+do Local** é uma ação opcional e mantém os arquivos extras separados. **Limpar
+configuração do Release** pede confirmação e remove toda a pasta
+`.hen/release/` e o workflow correspondente.
+
+As listas de requirements e arquivos extras do Release são salvas somente em
+`.hen/release/release.json`. Alternar entre Local e Release carrega e salva
+somente o JSON do modo selecionado.
+
+Antes de publicar, a IDE consulta os escopos OAuth do token pela API. O Release
+exige `repo` e `workflow`; escopos ausentes abrem o guia com a lista exata e um
+atalho para Git → Conta. `delete_repo` é necessário apenas para a ação explícita
+de apagar um repositório remoto. O campo de token também oferece o guia antes
+de abrir a página de criação do GitHub.
+
+Tags remotas existentes são recusadas. A feature não faz `tag -f` nem force-push.
+Se o envio falhar depois da criação da tag local, uma nova tentativa só é aceita
+quando a tag aponta para o HEAD atual e os arquivos de release não mudaram.
+
+### Release externo em repositório público separado
+
+- A versão inicial do painel vem da raiz `VERSION`; um `v`/`V` inicial é
+  removido. Se o arquivo não existir ou não contiver uma versão válida, usa
+  `0.1.0`. Uma versão já salva em `.hen/executavel/executavel.json` continua
+  tendo prioridade, exceto quando estiver vazia.
+- A opção **Release externo (repositório público separado)** guarda
+  `release_externo`, `repo_externo` e `pasta_repo_externo` no JSON. A pasta
+  local calculada é a irmã `<nome>-release`; abrir ou trocar de projeto não
+  acessa a rede nem cria diretórios.
+- Ao iniciar um release externo, a IDE pede confirmação. Só então o motor GITS
+  verifica/cria o repositório público e prepara a pasta irmã. O único arquivo
+  privado copiado para essa pasta é o `README.md` da raiz, se ainda não houver
+  README; nenhum código do projeto é copiado. A rotina não substitui um README,
+  um `origin` diferente ou histórico remoto e nunca faz force-push.
+- A branch, a tag e o workflow continuam no `origin` privado. O workflow compila
+  a partir do checkout privado e publica o `.exe` em `owner/repo` com
+  `RELEASE_EXTERN_TOKEN`. O botão **Ver Actions** abre o repositório privado e
+  **Ver Releases** abre o repositório público.
+- A IDE reutiliza a sessão OAuth atual do GITS, sem entregar o token ao motor
+  EXECUTAVEL, e cifra o valor localmente com PyNaCl/SealedBox antes de enviar
+  para o Actions Secrets API. A sessão precisa dos escopos `repo` e `workflow`;
+  após a mudança de escopo, reconecte pela aba Git. O token atual também inclui
+  `delete_repo`, então a confirmação avisa que workflows autorizados no
+  repositório privado poderão usar um token com essa permissão ampla.
+
+### Sincronização e atualização dos dados
+
+- `VERSION` é a fonte canônica dos modos Local e Release. O prefixo `v`/`V` é
+  removido e versões inválidas ou ausentes usam `0.1.0`. O campo Versão é
+  somente leitura e informa que é sincronizado automaticamente.
+- **Atualizar** está disponível no painel lateral e na barra do Explorer.
+  Sincroniza a versão e o nome no JSON ativo e recarrega requirements e a árvore
+  a partir dos arquivos atuais do projeto.
+- Ao salvar, criar o executável ou enviar release, o JSON é salvo com a versão
+  atual de `VERSION`; o `.spec`, workflow e confirmação de release usam o nome
+  já persistido no modo ativo.
+- Se o nome do repositório externo for uma sugestão automática, ele acompanha
+  o campo Nome como slug e recalcula a pasta irmã `<repo>-release`. Um nome
+  externo editado manualmente é preservado.
+- Os campos Nome, Versão, Arquivo inicial e Ícone têm altura mínima de 30 px.
+
+## Arquivos
+
+- `config.py`: padrão, leitura e gravação atômica do JSON por projeto.
+- `gitignore.py`: leitura/edição do `.gitignore` do projeto e aplicação de
+  padrões com caminhos, diretórios, `**` e negações.
+- `venv_projeto.py`: localiza a venv do projeto, resolve a ordem de busca e monta
+  comandos que instalam ou executam PyInstaller com o interpretador selecionado.
+- `arvore.py`, `requirements.py`: inspeção do projeto e dependências.
+- `arvore.py` também valida a pasta escolhida para transformá-la em caminho de
+  módulo Python, exigindo que esteja dentro da raiz e fora do `.gitignore`.
+- `requirements.py` também normaliza nomes de distribuição para inclusão dos
+  metadados consultados em runtime.
+- `exec_local/analise.py`: dados, dependências e imports para o bundle, com
+  pipeline de auto-detecção acionado pelo worker em segundo plano.
+- `exec_local/auto_deteccao.py`: worker e sinais de progresso/conclusão da análise.
+- `exec_local/gerador_spec.py`: spec portátil, caminho de análise do projeto e
+  versão Windows; inclui metadados das dependências declaradas e usa o Python
+  que executará PyInstaller para `pyinstaller-versionfile`.
+- `processo.py`: execução de processos de build em `_ThreadSegura`.
+- `executavel_explorer.py`: coordena detecção, fallback, instalação condicional
+  e execução local/release; exibe o interpretador escolhido no terminal do build.
+- `release/gerador_workflow.py`: gera workflow e script de CI no projeto usuário.
+- `release/processo_release.py`: publica via API autenticada do gerenciador Git.
+- O workflow e o script CI leem apenas `.hen/release/release.json` e os
+  requirements derivados dele.
+- `release/repositorio_externo.py`: prepara a pasta irmã pública sem copiar o código.
+- `painel_executavel.py`: campos básicos, seleção do modo local/release,
+  sincronização de `VERSION` e nome, atualização do projeto, tema atualizado em
+  tempo real e validação de escopos ao ativar Release externo.
+- `_MOTORES_.TERMINAIS/executavel_explorer.py`: formulário avançado e saída do build.
+
+## Tradução da interface e da saída
+
+- O Explorer traduz o texto visível de build local e release antes de exibi-lo,
+  além de traduzir os títulos `BUILD`, `HIDDEN IMPORTS` e `COLLECT SUBMODULES`.
+- A preferência global `traducao_ativa` atualiza esses títulos em runtime.
+- A tradução preserva caminhos, nomes e valores técnicos; mensagens novas de
+  PyInstaller podem permanecer em inglês até serem adicionadas ao dicionário.
+- A implementação fica no `_MOTORES_/TRADUTOR`; o worker de build continua
+  emitindo a saída técnica original.
+
+## Limites e validação
+
+- A validação end-to-end depende de uma `.venv`, Git e uma sessão GitHub válida.
+- Testes de configuração cobrem leitura de `VERSION`; testes do workflow cobrem
+  o destino externo e preservação do destino padrão. Testes da API cobrem
+  verificação/criação do repositório e cifra do secret; a publicação real exige
+  conta GitHub, permissões `repo`/`workflow` e validação manual no Actions.
+- O workflow publicado cria builds Windows; builds locais usam o sistema
+  operacional da IDE.
+- `tests/test_venv_projeto.py` cobre três cenários simulados: PyInstaller no
+  projeto, somente na `_venv_hen_`, e ausente nas duas. Os testes conferem também
+  qual Python inicia a instalação ou o build.
+- `tests/test_gitignore.py` cobre padrões globais e por caminho, diretórios,
+  `**`, negações, edição do arquivo, filtragem padrão e inclusão confirmada de
+  itens ignorados em recursos extras locais.
+- `tests/test_executable_config.py` e `tests/test_executable_metadata.py` cobrem
+  o isolamento de JSON/requirements e os caminhos de CI do Release.
+- O log Windows fornecido em 2026-11-02 comprova um build real offline pela
+  `.venv` do projeto na versão que gerou aquele log. Ele não comprova o fallback
+  compartilhado da implementação atual.
+- Ainda falta executar no Windows um build real usando PyInstaller somente da
+  `_venv_hen_`, além de validar o fluxo completo de publicação no GitHub Actions.
+- A validação desta alteração no ambiente de desenvolvimento foi limitada a
+  testes unitários e compilação dos módulos; o ambiente Linux desta sessão não
+  tem PySide6 para abrir a interface.

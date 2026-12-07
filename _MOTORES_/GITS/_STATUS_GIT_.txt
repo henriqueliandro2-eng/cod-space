@@ -1,0 +1,537 @@
+# 📁 _MOTORES_/Git/_STATUS_GIT.txt
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+hen IDE — Módulo _MOTORES_/Git
+Última atualização: 2026-12-02
+(consolidado com o antigo PT_git_github.txt, que pode ser apagado)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+# STATUS DO MÓDULO
+
+### Versionamento SemVer compartilhado (2026-12-01)
+  - `COMPARTILHADO_/versionamento.py` escolhe a maior SemVer válida entre
+    `VERSION`, tags Git `v*` e mensagens de commit de release. Ao reconciliar,
+    atualiza somente `VERSION`; não cria commit automaticamente.
+  - O painel Git reconcilia tags e commits em segundo plano. O salvamento
+    incrementa a versão central e força `VERSION` para o stage mesmo se ignorado.
+  - HEn-GIT e push usam as funções compartilhadas para manter VERSION/CHANGELOG
+    sem executar consultas Git longas no callback da interface.
+
+### Processos Git sem console (2026-11-30)
+  - Consultas e operações Git usam stdio explícito e a política central de
+    `CREATE_NO_WINDOW`; comandos que recebem `input=` deixam o subprocesso criar
+    seu pipe de entrada.
+  - A abertura da página de autenticação usa `webbrowser`, sem shell `start`.
+
+### Sincronização automática do push (2026-12-02)
+  - Push geral e push até uma versão identificam rejeições por histórico remoto,
+    executam `git pull --rebase --autostash --no-edit` e repetem o push. Se o
+    rebase não estiver disponível, tentam `git pull --no-edit --no-rebase --autostash`.
+  - O envio seletivo sincroniza em uma worktree temporária até o commit escolhido;
+    commits locais posteriores e a branch de trabalho não são alterados.
+  - Conflitos listam caminhos, abortam o rebase/merge antes de retornar e usam
+    um resultado estruturado. O painel oferece priorizar a versão local ou a
+    do GitHub; não oferece force-push como atalho para essa falha.
+  - O executor sempre define `GIT_EDITOR=true`, `GIT_SEQUENCE_EDITOR=true` e
+    `GIT_TERMINAL_PROMPT=0`; pull e merge levam `--no-edit`, e commits usam
+    `--no-edit -m`.
+  - `tests/test_git_push_sincronizacao.py` cobre push divergente, fallback,
+    conflito/abort, escolha de lado, preservação do push seletivo e ambiente
+    não interativo. A suíte desktop continua dependendo de PySide6.
+
+### Seletor único e publicação inicial (2026-12-01)
+  - O seletor ao lado de GITHUB usa somente o nome obtido de `remote origin`;
+    sem origem configurada, mostra “Nenhum repositório”, nunca o nome da pasta.
+  - Criar e conectar ficam no menu desse seletor; foram removidos os botões
+    largos empilhados e a ação duplicada no painel de repositório.
+  - O diálogo de criação reúne nome, descrição sugerida pelo projeto/README,
+    visibilidade e licença. A publicação cria o LICENSE escolhido sem substituir
+    um arquivo existente, prepara VERSION/README/CHANGELOG, configura origin,
+    faz o primeiro commit e envia para o GitHub.
+  - Histórico, status e commits pendentes não executam consultas Git quando a
+    pasta não contém um repositório válido. O histórico mostra o estado vazio.
+  - Todo sinal de push concluído atualiza o histórico e, em seguida, os commits
+    pendentes. Testes em `tests/test_git_repository_state.py`.
+  - `compileall` passou; na suíte completa, 472 testes foram executados:
+    415 passaram e 57 foram ignorados, sem falhas.
+  - A interface Qt não pôde ser aberta porque PySide6 não está instalado.
+
+## IMPLEMENTADO
+
+### Reabertura segura e tema dinâmico do painel (2026-11-30)
+  - A aba Git valida a referência Qt em cache; quando a aba fechada destrói o
+    painel, a tela do projeto é recriada e o projeto ativo é restaurado antes
+    de abrir uma nova instância.
+  - O sinal `destroyed` limpa a referência do painel. Se a instância já estiver
+    inválida antes do sinal, a validação Shiboken detecta o estado e aciona a
+    mesma reconstrução.
+  - O seletor de branch, as informações laterais e o log Git usam tokens da
+    paleta ativa; mudanças de tema reaplicam as cores sem reiniciar a IDE.
+  - `tests/test_lifecycle_theme_regressions.py` cobre a reconstrução, o
+    seletor e as cores claras do log; `tests/test_executable_theme.py` cobre
+    também os botões inferiores do Executável.
+
+### Conta conectada na lateral do Git (2026-11-30)
+  - A lateral do projeto mostra `@<login>` em cor de destaque do tema e muda
+    para **Desconectado** em cor neutra quando não há sessão ativa.
+  - O tooltip apresenta os escopos ativos consultados e o remoto GitHub no
+    formato `owner/repo`; respostas de consultas antigas são ignoradas depois
+    de troca de conta ou desconexão.
+  - Abrir projeto, autenticar, trocar de conta e sair atualizam o rótulo.
+  - `tests/test_git_sidebar_account.py` cobre `@<login>`/Desconectado, o
+    tooltip, a cor de destaque do tema e as atualizações ao abrir projeto,
+    trocar de conta ou desconectar.
+
+### Token externo no fluxo de README do release (2026-11-29)
+  - O workflow do EXECUTAVEL usa `RELEASE_EXTERN_TOKEN` apenas no checkout do
+    repositório público e no push do README; o token não passa ao motor EXECUTAVEL
+    como valor de sessão nem aparece em URL, argumento ou log.
+  - A configuração cifrada do secret continua sob responsabilidade do host/GITS.
+    A atualização do README não muda o rótulo da conta: `@<login>` e
+    **Desconectado** continuam sendo atualizados pelos eventos da sessão.
+  - `tests/test_git_sidebar_account.py` passou na suíte integrada; os testes de
+    widgets que dependem de PySide6 continuam ignorados neste ambiente.
+
+### Retorno automático ao projeto aberto (2026-11-29)
+  - `set_projeto()` registra o caminho da MainWindow e abre a tela do projeto
+    quando há uma sessão ativa.
+  - Login, troca de conta, push e pull bem-sucedidos restauram o painel do
+    projeto atual após as operações assíncronas.
+  - A tela de conta mostra **Abrir projeto atual (<nome>)** como retorno
+    explícito; esse caminho não emite sinal de projeto baixado.
+  - `tests/test_git_ui_project_routing.py` cobre a navegação e o botão; os
+    testes de widgets foram ignorados neste ambiente sem PySide6.
+
+### Painel Git reorganizado e recuperação de histórico (2026-11-28)
+  - Git Local e GitHub aparecem em colunas identificadas. As abas locais são
+    Salvar, Alterações, Ignore Global e Mais / Avançado; versões são exibidas
+    dentro de Salvar, não em uma aba separada. Não há aba principal de Bloqueados.
+  - Salvar reúne histórico com data e hora local, tamanho, restauração, exclusão
+    de uma versão e "Apagar Git local (resetar)". O reset remove apenas `.git` e
+    mantém os arquivos do projeto; worktrees e repositórios em uso são recusados.
+  - Alterações agrupa Arquivos e Diferenças. Ignore Global reúne as regras,
+    limpeza do índice e a lista de caminhos presos. Recursos menos usados ficam
+    em Mais / Avançado.
+  - A lista inicial do Ignore Global é somente `dist/`, `build/`,
+    `__pycache__/`, `.hein/`, `.hen/executavel/` e `.hen/release/`.
+  - O limite rígido para arquivos grandes é 100 MiB (104.857.600 bytes).
+    O painel Enviar mostra caminhos bloqueados e a ação direta "Limpar histórico
+    preso e destravar envio".
+  - A limpeza exige confirmação, mantém os arquivos no disco e nunca altera
+    o GitHub. Usa a base remota local se existir; sem commit remoto, reconstrói
+    um commit inicial limpo por índice temporário.
+  - Apagar uma versão salva automaticamente alterações staged, unstaged e
+    arquivos novos com `stash push -u`, restaurando-os após sucesso ou falha.
+  - Os painéis atualizam a lista pendente e a lista de bloqueios após a limpeza.
+    As abas e ações têm descrições curtas e tooltips; cores usam o tema ativo.
+
+### Contratos e perfis de motores (2026-11-20)
+  - `GitHost` separa o motor GITS da MainWindow para abrir a aba Git e
+    ativar/desativar staging pelo núcleo.
+  - Serviços opcionais retornam `CapabilityUnavailable`; o painel Git exibe
+    aviso em vez de deixar a solicitação de aba propagar uma exceção.
+  - GITS não importa mais diretamente o painel do motor EXECUTAVEL. O núcleo
+    injeta esse painel somente quando o perfil permite carregá-lo.
+  - O perfil `editor_git` habilita EDITORES e GITS sem exigir TERMINAIS ou
+    EXECUTAVEL; a árvore de arquivos é um componente permanente do núcleo.
+  - O gutter consulta `EditorHost.git_available` antes de executar `git diff`;
+    quando GITS está desligado, limpa os marcadores sem iniciar subprocessos.
+  - Testes unitários cobrem o perfil e o adaptador GitHost. O teste de boot
+    gráfico do perfil requer PySide6 e precisa ser executado em ambiente com Qt.
+  - Nesta sessão, os 26 testes direcionados passaram. A suíte completa executou
+    105 testes: 6 foram ignorados sem PySide6; 3 testes fora deste escopo falharam
+    por esperarem caminhos `.hen` enquanto o código atual usa `.hen`.
+
+### Núcleo Git
+  - Autenticação OAuth Device Flow (git_autentica.py)
+  - Persistência de token em %APPDATA%\hen\github_config.json
+  - Login automático nas sessões seguintes
+  - API GitHub REST v3 (git_api.py): obter usuário, listar repos,
+    criar repositório, obter repositório e apagar repositório
+  - Publicar projeto existente no GitHub (push inicial)
+  - Clonar repositório remoto e abrir na IDE
+  - Criar projeto novo com repositório no GitHub
+  - Commit via git add + git commit (git_gerente.py)
+  - Push para GitHub
+  - Pull com recarga automática dos arquivos abertos
+  - Histórico de commits (_JanelaHistorico)
+  - Restauração de versão via git checkout <hash>
+  - CHANGELOG.md criado junto com VERSION na publicação inicial (b__git_ui_conta)
+  - registrar_changelog_commit() chamado após commit bem-sucedido em _ao_salvar()
+    (painel Git bumpa VERSION antes do commit; utilitário só escreve CHANGELOG)
+  - registrar_push() chamado após push bem-sucedido em _ao_enviar()
+  - Ambas as chamadas via COMPARTILHADO_/versionamento.py (thread-safe, RLock)
+  - Terminal de log interno colorido (git_terminal.py)
+  - _DialogPublicar: nome e descrição sugeridos pelos metadados do projeto
+    ou pelo README; ambos editáveis. A descrição é enviada à API do GitHub.
+  - README existente é preservado; quando ausente, a publicação cria um
+    README com o nome e a descrição disponíveis.
+  - Navegação entre 3 telas (git_ui.py)
+  - _acao_criar_repo() — execução em background thread; botões
+    bloqueados durante operação; falha trata None no callback
+  - Sessão GitHub reutilizada pela tela de boas-vindas, sem Device Flow duplicado.
+  - Clone, push, pull e remoto HTTPS preservam a URL normal; credencial temporária
+    é criada apenas durante a operação e removida no final.
+  - Respostas OAuth completas não são registradas no log.
+  - Configuração global do Git não persiste credenciais automaticamente.
+
+  - GerenciadorGit.limpar_cache_gitignore(pasta):
+    Remove do índice Git arquivos rastreados que agora estão no .gitignore.
+    Usa git ls-files -c -i --exclude-standard para encontrar os arquivos;
+    executa git rm -r --cached --ignore-unmatch -- <lista>.
+    NÃO apaga arquivos do disco.
+    Usuário deve fazer commit depois para registrar a remoção.
+    O comando foi validado em repositório Git temporário.
+
+### Estado anterior do Ignore Global e envio seletivo (2026-11-27)
+  - IgnoreGlobalGit salva regras separadas por vírgula em
+    PASTA_APPDATA/git_ignore_global.txt e configura core.excludesFile global.
+    Um excludesFile externo existente é preservado e combinado em arquivo
+    gerenciado no AppData.
+  - Aba "Ignore Global" edita/salva as regras automaticamente e oferece
+    "Limpar bloqueados do cache Git agora"; limpa o índice de arquivos
+    bloqueados por regras globais ou pelo .gitignore do projeto, sem apagar
+    arquivos do disco.
+  - Salvar e enviar removem do índice arquivos já rastreados que correspondem
+    ao Ignore Global. Antes do commit, a análise em background alerta no terminal
+    sobre arquivos maiores que 10 MB.
+  - GitTerminal mostra "Cancelar" durante operações Git compatíveis; os
+    subprocessos recebem evento de cancelamento. O helper assíncrono descarta
+    callbacks quando o widget dono foi destruído.
+  - registrar_changelog_commit() e registrar_push() são executados no worker
+    após sucesso; VERSION é atualizado antes do commit e não depende da vida
+    útil do widget.
+  - A aba "Salvar" contém mensagem inline opcional, botão com a próxima versão
+    (vX.Y.Z; v0.1.0 se VERSION não existir) e histórico completo abaixo.
+    O histórico inclui hash, data/hora, badge semver, Restaurar e Apagar.
+  - A aba "Enviar" lista commits pendentes e tamanho estimado em background,
+    permite "Enviar até esta versão" sem reescrever o histórico e apresenta
+    reset --soft explícito quando há arquivo pendente acima de 10 MB.
+  - 11 testes direcionados cobrem AppData, configuração global, limpeza real
+    do índice, commit protegido, callbacks RuntimeError, rótulo versionado,
+    histórico e push seletivo.
+  - Validação desta entrega: compileall concluiu; os 11 testes direcionados
+    passaram. A suíte completa tentou 339 testes, teve 40 skips por PySide6
+    ausente e 1 erro de importação porque PyNaCl (`nacl`) não está instalado.
+    O painel desktop não foi aberto visualmente neste ambiente.
+
+### UX Git local vs GitHub (IMP-05 a IMP-10)
+  - Botões renomeados com contexto: "Salvar no Git", "Enviar pro GitHub",
+    "Atualizar do GitHub" (antes "Baixar"); "Histórico" mantido
+  - Tooltips em todos os botões (textos em _DOC_GIT.txt)
+  - Layout lado a lado GIT LOCAL | GITHUB na aba Git do terminal:
+    c__git_ui_projeto.montar_painel_terminal(), QSplitter horizontal 68/32
+    O núcleo entrega o widget ao terminal pelo contrato GitHost.
+  - Usuário logado (_lbl_usuario) e estado de conexão (_lbl_estado_conexao)
+    no cabeçalho do painel esquerdo; _atualizar_estado_remoto() chamado
+    em abrir_projeto()
+  - Botão "Reconectar" no painel esquerdo e no lado GitHub, visível só
+    sem remote; chama _acao_trocar_repo(); "Enviar pro GitHub" fica
+    desabilitado automaticamente sem remote
+  - A aba Histórico separada foi removida: a lista agora fica sob a área
+    de salvamento na aba "Salvar".
+
+### Aba Status
+  - Agrupamento de arquivos em árvore por pasta; __pycache__ começa
+    recolhido; arquivos na raiz ficam direto no grupo pai
+  - Cabeçalhos "Prontos para salvar" e "Com alterações"
+    (antes "Preparados"/"Modificados" — jargão git inacessível)
+  - Prefixo "S" removido dos arquivos staged (redundante após
+    agrupamento por cabeçalho)
+  - Botão filtro "_arquivos" — oculta arquivos _*, __pycache__,
+    .pyc. Ativo por padrão.
+  - Botões expandir todos / recolher todos
+  - Tooltip na árvore indicando menu de botão direito
+  - Menu de contexto: Preparar / Descartar mudanças / Remover da fila
+  - Botões "Preparar tudo" / "Remover tudo"
+  - Botão "🧹 Limpar .gitignore" com tooltip explicativo em português:
+    aparece abaixo de "Preparar tudo / Remover tudo"; chama
+    _limpar_gitignore() → git_gerente.limpar_cache_gitignore();
+    exibe resultado no terminal e recarrega lista
+
+### Aba Diferenças
+  - Lista de arquivos agrupada em árvore por pasta (igual ao Status)
+  - Botão filtro "_arquivos" — oculta __pycache__ e _* por padrão
+  - Botões expandir todos / recolher todos na lista
+  - Diff sem cabeçalhos técnicos do git: as linhas "diff --git",
+    "index c1489ae..", "--- a/", "+++ b/" não aparecem mais
+  - Linha @@ reescrita como "┄ linha -X,Y +X,Y  nome_funcao"
+    em vez do formato bruto do git
+  - Arquivo binário mostra "Arquivo binário — sem diferenças de
+    texto legíveis" em vez de "Binary files ... differ"
+  - Sem diff encontrado mostra "Sem diferenças encontradas"
+  - Barra de busca no diff com destaque amarelo e contador.
+    Limpa ao trocar de arquivo.
+  - Painel de lista e viewer redimensionáveis via QSplitter
+
+### Aba Ramificações
+  - Separação visual LOCAL / REMOTO com cabeçalhos
+  - Locais expandidas por padrão; remotas recolhidas
+  - Remotas não acionam checkout direto
+  - Menu de contexto: Mudar para / Mesclar / Excluir
+
+### Aba Guardados
+  - Menu de contexto com linguagem não-git:
+    "Usar e tirar da lista" / "Usar (manter na lista)" /
+    "Excluir item guardado"
+
+### Aba Arquivo
+  - Histórico do arquivo aberto no editor
+  - Viewer readonly com numeração de linha embutida
+  - Barra de busca com destaque de ocorrências
+  - Muda automaticamente ao trocar aba no editor
+  - encoding utf-8 errors=replace no _executar
+
+### Painel esquerdo (barra superior)
+  - Botão Salvar: sem segundo diálogo de patch/minor.
+    Versão incrementada automaticamente como patch.
+    Usuário digita só a mensagem do commit.
+  - "Deletar repositório" removido do menu do projeto —
+    estava ao lado de "Abrir no GitHub" (um clique errado
+    destruía o repositório no GitHub)
+   - Ação remota mantida na aba Repositório com o nome explícito
+     "Apagar repositório no GitHub"; exige sessão, validação e confirmação.
+     A exclusão é executada pela GitHubAPI em segundo plano e só remove o
+     origin local depois de sucesso.
+   - "Trocar repositório" não pede mais URL manual: lista os repositórios da
+     conta GitHub ativa, permite selecionar um e confirma a substituição do
+     origin local sem apagar arquivos.
+  - Sinal abrir_painel_git conectado em base.py também a
+    PainelArquivos.entrar_modo_staging() — abre checkboxes
+    na FileTree ao clicar no botão "Main"
+
+### Qualidade de código
+  - Todo QMessageBox.question() trocado por henPopup.confirmar()
+  - QMessageBox removido dos imports; henPopup importado de
+    COMPARTILHADO_/hen_pou_pap.py
+  - Todos emojis e símbolos Unicode em botões removidos do texto;
+    substituídos por icone_tema("mdi.xxx") de COMPARTILHADO_/icones.py
+  - Todos emojis em ações de menu de contexto removidos do texto;
+    substituídos por action.setIcon(icone_tema("mdi.xxx"))
+  - _atualizar_info(): removido bloco duplicado que buscava branch
+    e log duas vezes e sobrescrevia o label duas vezes
+  - Popup ? de ajuda: reescrito em HTML com tabela e ícones
+
+
+## EM DESENVOLVIMENTO
+  [nenhum no momento]
+
+
+## PENDENTE / PRÓXIMA ORDEM  🔲
+
+  Detalhes completos dos itens novos (IMP-15 a IMP-18): PROXIMAS_IMPLEMENTACOES.txt
+
+  Novos (incidente de 2026-11-10 — projeto CONTROL_PROD_HelSync):
+  [x] IMP-15  Ignore Global desrastreado antes de salvar/enviar; arquivos
+              acima de 100 MB são alertados. O pop-up geral para identificar
+              bancos, venvs e outros artefatos permanece fora deste escopo.
+  [~] IMP-16  "Salvar no Git" identifica falhas comuns e oferece ações
+              contextuais; falhas desconhecidas e outros comandos não são
+              reparados automaticamente.
+  [ ] IMP-17  .gitignore padrão na publicação inicial do projeto
+  [ ] IMP-18  Condensar no terminal os avisos "LF will be replaced by CRLF"
+
+  [x] IMP-11  Histórico inline
+      A lista de commits, com ações por versão, fica abaixo dos controles
+      de salvamento na aba "Salvar"; não abre outra aba no terminal central.
+
+  [ ] IMP-12  Remote "origin" ausente não é restaurado ao reabrir projeto
+      ARQUIVO: git_ui.py + git_gerente.py
+      ESPERADO: ao abrir projeto já publicado pela IDE com origin ausente
+        e URL salva em projetos_recentes (github_config.json), reconfigurar
+        o remote automaticamente e exibir "Repositório reconectado ao
+        GitHub."; se não houver URL salva, mostrar o estado "sem
+        repositório remoto".
+      ATUAL: set_projeto() só checa tem_git() e vai direto para a Tela 3;
+        o push depois falha com "origin does not appear to be a git
+        repository" sem o usuário entender o motivo.
+      ONDE: git_ui.py — set_projeto() e _ir_para_projeto(): após confirmar
+        .git, rodar git remote -v; se vazio, buscar em
+        config_github().projetos_recentes e chamar git.definir_remoto()
+        em thread.
+      DEPENDÊNCIA: IMP-09 (_atualizar_estado_remoto) — já implementada.
+
+  [?] IMP-13  Nome da conta logada na Tela 3
+      Provavelmente coberto por IMP-09 (_lbl_usuario), implementada
+      depois da lista original. Confirmar no código antes de refazer.
+
+  [x] IMP-14  Forma visível de vincular projeto a repositório existente
+      A lateral agora mostra " + Criar Repositório" e "Conectar existente"
+      quando há sessão GitHub e falta `remote origin`.
+
+  [ ] Falha no push sem feedback acionável (antigo item 3.5)
+      ESPERADO: quando o push falha por ausência de remoto ou erro de
+        autenticação, o terminal mostra mensagem em português simples
+        ("Repositório não conectado ao GitHub. Configure um repositório
+        antes de enviar.") e há botão de recuperação visível.
+      ATUAL: _ao_enviar._concluido() só trata r.ok/r.erro e mostra o erro
+        técnico do git. O botão de enviar já fica desabilitado sem remote
+        (IMP-10), mas a mensagem em português para o erro de push em si
+        ainda precisa ser confirmada no código.
+      ONDE: c__git_ui_projeto._ao_enviar._concluido(): detectar ausência
+        de remoto / falha de autenticação no r.erro e exibir mensagem
+        simples + log.aviso(); chamar _atualizar_estado_remoto().
+
+  Herdados do status anterior:
+  1. Chamar conectar_painel_git(git_ui_projeto) na main_window para ativar
+     o botão Git da barra lateral direita
+  2. Conectar hook pre-push ao Núcleo quando _NUCLEO_ estiver pronto
+  3. Conectar arquivos_staging_selecionados() ao fluxo de commit
+     (git add seletivo por arquivo em vez de git add .)
+
+
+## BUGS CORRIGIDOS
+
+  BUG-GIT-03  _acao_sair_conta chamava revogar_token() — método inexistente.
+              Fix: trocado por limpar_sessao(). Adicionado set_callback_sair +
+              _cb_sair em GitUIProjeto. git_ui.py conecta ao _ir_para_entrar.
+              Resultado: sair da conta → tela volta ao login.
+              Arquivos: c__git_ui_projeto.py, git_ui.py
+
+  IMP-01      COR_FALLBACK não importada em a__git_ui_entrar.py (linha 9):
+              NameError ao instanciar GitUIEntrar (usada em _botao(), linhas
+              ~51 e ~128). Fix: COR_FALLBACK adicionada ao import de CONFIGURA_.
+
+  IMP-02      _ao_sair() em b__git_ui_conta.py usava QMessageBox.question()
+              (viola o padrão do projeto) e HenPopup nem estava importado;
+              o status anterior registrava como corrigido, mas o código não
+              havia sido atualizado. Fix: import + _ao_sair() reescrito com
+              HenPopup.confirmar().
+
+  IMP-03      _ao_historico._exibir() em c__git_ui_projeto.py não tratava
+              versoes is None: _em_thread emite None em caso de exceção e
+              len(versoes) dava TypeError. Fix: guard
+              `if versoes is None: terminal.erro(...); return`.
+
+
+## PROBLEMAS CONHECIDOS
+  - Restaurar versão coloca o repositório em "detached HEAD".
+    Não há botão para retornar ao main — usuário precisa usar
+    o terminal integrado manualmente.
+  - Arquivos rastreados antes de uma regra do .gitignore permanecem até
+    a limpeza explícita do índice e um commit; o Ignore Global é limpo antes
+    de salvar/enviar.
+  - O preflight avisa arquivos acima de 100 MB, mas não bloqueia o commit
+    nem classifica automaticamente banco de dados, venvs ou outros artefatos.
+  - "Salvar no Git" orienta e oferece ações seguras para falhas comuns;
+    erros desconhecidos mostram diagnóstico copiável. Push/pull e outros
+    comandos permanecem fora desse tratamento. (IMP-16)
+  - Projetos publicados sem .gitignore rastreiam arquivos auxiliares de
+    banco (.db-wal/.db-shm) e pastas da própria IDE (.hen). (IMP-17)
+  - Terminal fica poluído com dezenas de avisos de CRLF ao adicionar
+    muitos arquivos. (IMP-18)
+
+
+--- 2026-07-18 Sessão 35: CHANGELOG.md + integração versionamento compartilhado ---
+✅ b__git_ui_conta.py: criar_changelog_inicial() chamado junto com criação do VERSION
+✅ c__git_ui_projeto.py: registrar_changelog_commit() em _ao_salvar._concluido (r.ok)
+✅ c__git_ui_projeto.py: registrar_push() em _ao_enviar._concluido (r.ok)
+✅ Ambas as chamadas via COMPARTILHADO_.versionamento (thread-safe, RLock de módulo)
+✅ BUG-GIT-03: _acao_sair_conta corrigido (limpar_sessao + callback)
+
+--- 2026-07-19: Botão Limpar .gitignore + integração staging FileTree ---
+✅ git_gerente.py: GerenciadorGit.limpar_cache_gitignore(pasta)
+   git ls-files -i --exclude-standard → lista rastreados no .gitignore
+   git rm --cached -r -- <lista> → remove do índice sem apagar do disco
+✅ c__git_ui_projeto.py _PainelStatus: botão "🧹 Limpar .gitignore"
+   Tooltip em português explica o que acontece e que os arquivos não são apagados
+   _limpar_gitignore(): chama git_gerente, exibe no terminal, recarrega lista
+✅ git_ui.py / base.py: sinal abrir_painel_git conectado também a
+   PainelArquivos.entrar_modo_staging() — ativa checkboxes na FileTree
+   ao abrir o terminal Git (botão "Main")
+
+--- 2026-08-06: planejamento Git/GitHub (antigo PT_git_github.txt) ---
+✅ IMP-01, IMP-02, IMP-03 corrigidos (ver BUGS CORRIGIDOS)
+✅ IMP-05, IMP-06, IMP-07, IMP-08, IMP-09, IMP-10 implementados
+   (ver UX Git local vs GitHub)
+✅ IMP-04 implementado em 2026-11-11; IMP-11 e IMP-12 pendentes;
+   IMP-13 e IMP-14 a confirmar
+
+--- 2026-08-07 Sessão [INFORMAÇÃO NÃO CONFIRMADA]: integração GitHub na tela inicial ---
+✅ janela_picker.py: estado GitHub, Device Flow compartilhado e contas salvas
+✅ janela_picker.py: repositórios recarregados ao trocar ou sair da conta
+✅ git_gerente.py: clone, push e pull com credencial temporária sem token na URL
+✅ git_gerente.py: remoto persistido com URL normal e logs OAuth sem corpo sensível
+✅ dialogo_novo_projeto.py: clone da tela inicial unificado com GerenciadorGit
+
+--- 2026-08-07: troca e exclusão de repositório pelo painel do projeto ---
+✅ c__git_ui_projeto/_projeto.py: seleção de repositório da conta ativa,
+   sem URL manual, com confirmação antes de substituir o origin.
+✅ git_api.py: método deletar_repositorio() pela API REST do GitHub.
+✅ Exclusão remota confirmada em thread; arquivos locais permanecem intactos.
+✅ hen-basic/CONTEXTO_CONTINUACAO_GITHUB.md: instruções para a próxima IA.
+⚠️ O escopo OAuth precisa conter delete_repo. Após essa alteração, a conta
+   deve sair e entrar novamente para renovar o token antes de apagar.
+
+--- 2026-10-24: botão Novo Projeto ---
+✅ b__git_ui_conta.py: removido setVisible(True) executado antes de o botão
+   entrar no layout. O QPushButton já tinha o pai corpo.
+⚠️ A aparição como janela top-level foi relatada pelo usuário, mas a correção
+   visual ainda depende de validação no Windows.
+⚠️ c__git_ui_projeto/_projeto.py: _ao_salvar executa git describe sem o helper
+   quando não há VERSION; ocorrência de console nesse caminho não confirmada.
+
+--- 2026-11-10: incidente de salvar no projeto CONTROL_PROD_HelSync ---
+⚠️ Salvar falhou com "index.lock: arquivo já existe" depois de o projeto
+   ficar sem pastas pesadas no .gitignore (banco, ffmpeg, .hen).
+✅ Resolvido manualmente (fechar programas com Git, apagar index.lock,
+   git rm -r --cached, conferir git status, commit).
+✅ Recuperação segura de index.lock e ações para falhas comuns adicionadas
+   ao fluxo "Salvar no Git"; diagnósticos desconhecidos podem ser copiados.
+✅ Gerado PROXIMAS_IMPLEMENTACOES.txt com IMP-15 a IMP-18 (trava de
+   segurança, botão destravar, .gitignore padrão, avisos CRLF).
+✅ PT_git_github.txt consolidado neste arquivo e no _DOC_GIT.txt.
+
+--- 2026-11-26: suporte ao release externo do EXECUTAVEL ---
+✅ Device Flow solicita também o escopo `workflow`; mudanças de escopo exigem
+   reconexão da conta GitHub.
+✅ GitHubAPI valida `repo`/`workflow`, verifica/cria destino público e grava
+   Actions Secret usando cifra SealedBox com a chave pública do repositório.
+✅ O token da sessão não sai do GITS nem é colocado em URL/log; o EXECUTAVEL
+   recebe somente o resultado da operação pelo ExecutableHost.
+⚠️ O token atual inclui `delete_repo`; a confirmação do release externo alerta
+   sobre a permissão ampla antes de reutilizá-lo como secret.
+
+--- 2026-11-27: WinError 206, Bloqueados, auto-stash e tamanhos locais ---
+✅ A limpeza em massa do índice passa pathspecs NUL por stdin; o fallback de Git
+   antigo separa caminhos em lotes curtos, sem ampliar a linha de comando do
+   Windows.
+✅ A aba "Bloqueados" lista motivos, tamanhos e commits locais pendentes; a
+   purga usa reset --soft na base remota e remove o caminho do índice sem apagar
+   arquivos do disco.
+✅ Apagar commit intermediário agora guarda alterações staged, unstaged e não
+   rastreadas antes do rebase, tentando restaurá-las após sucesso ou falha.
+✅ Botão Salvar e cards do histórico local exibem tamanho estimado; os cards
+   também resumem arquivos e pastas bloqueados.
+✅ `python -m compileall -q _NUCLEO_ _MOTORES_ COMPARTILHADO_ CONFIGURA_ LOG_ tests`
+   concluiu sem erro. A suíte completa passou: 353 testes, 40 ignorados porque
+   PySide6 não está instalado neste ambiente.
+⚠️ A interface desktop não foi aberta visualmente; o teste de pathspec extenso
+   foi feito com argumentos mockados e repositórios temporários Linux, não em
+   uma execução real no Windows.
+
+--- 2026-11-28: tema Git e guia de permissões do token ---
+✅ Estilos locais de login, abas, campos, badges e painéis Ignore Global/Bloqueados
+   reaplicam as cores da paleta CONFIGURA_ durante o hot reload.
+✅ O campo de token manual oferece o guia antes de abrir a página do GitHub;
+   o guia informa permissões, validade, alerta para token sem expiração e
+   atalho para Git → Conta.
+✅ O preflight do Release consulta `X-OAuth-Scopes` e informa as permissões
+   ausentes (`repo`/`workflow`). `delete_repo` permanece exigido somente pela
+   ação explícita de apagar repositório.
+⚠️ Testes visuais de PySide6 dependem de ambiente desktop com PySide6; a
+   validação desta sessão executou testes de cores sem Qt e marcou os testes
+   de janela como ignorados quando a dependência não estava disponível.
+
+--- 2026-11-28: histórico local integrado à aba Salvar ---
+✅ Histórico e salvamento agora aparecem juntos: lista de versões ocupa a área
+   principal e o campo de mensagem com o botão Salvar fica fixo abaixo.
+✅ A barra principal ficou com Salvar, Alterações, Ignore Global e Mais /
+   Avançado; índices e atualizações dos painéis acompanham a nova ordem.
+✅ Reorganização, limpeza de histórico bloqueado, limite de 100 MiB, regras
+   iniciais reduzidas e reset local estão documentados em `_DOC_GIT.txt` e
+   `RESPOSTA_GEMINI.txt`.
+✅ `compileall` concluiu. `unittest discover -s tests -v`: 375 testes executados,
+   330 passaram e 45 foram ignorados por dependerem de PySide6.
+⚠️ A janela desktop não foi aberta visualmente neste ambiente sem PySide6; a
+   navegação e o conteúdo foram cobertos por verificações estáticas e de backend.

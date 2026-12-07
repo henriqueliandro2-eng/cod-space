@@ -1,0 +1,122 @@
+# 📁 _MOTORES_/_VENV_HEN_/_STATUS_VENV_HEN_.txt
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+hen IDE — Status _VENV_hen_
+Última atualização: 2026-11-20
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+# INTEGRAÇÃO POR CONTRATO
+
+  ✅ PainelVenvhen recebe SharedVenvHost; caminho, Python, estado da venv,
+     tema e status não dependem de acesso à MainWindow.
+  ✅ O adaptador consulta COMPARTILHADO_.APPDATA somente no núcleo.
+  ✅ O perfil editor_venv permite validar o motor separadamente.
+  ⏳ A interface e a criação da venv precisam de teste desktop com PySide6.
+
+# IMPLEMENTADO ✅
+
+  Módulo _VENV_HEN_/ (criado Sessão 13)
+    ✅ Pasta própria no topo do projeto (mesmo nível de _APPDATA_/)
+    ✅ __init__.py
+    ✅ _DOC_VENV_HEN_.txt
+    ✅ _STATUS_VENV_hen_.txt (este arquivo)
+
+  painel.py (PainelVenvhen — veio de _TERMINAIS_/painel_venv_hen.py)
+    ✅ Tela "sem_venv"  — botão criar + caminho da pasta
+    ✅ Tela "criando"   — barra indeterminada + log em tempo real (QProcess)
+    ✅ Tela "pronto"    — versão Python + N pacotes instalados
+    ✅ Criação em 3 etapas: venv → pip/setuptools/wheel → lib extra
+    ✅ Botões rápidos: apenas sounddevice, numpy, Pillow (com versão pinada)
+       Regra: só entra botão rápido se tiver implementação ativa na IDE
+    ✅ Versões pinadas nos botões: sounddevice==0.5.5 | numpy==2.4.6 | pillow==12.2.0
+       Check "já instalado" extrai nome antes do "==" para comparar com pip list
+    ✅ Botão "Abrir pasta" (explorer / xdg-open)
+    ✅ Botão "↺ Recriar" — rmtree + reinicia criação
+    ✅ Signal venv_criada emitido ao término com sucesso
+    ✅ Migrado para appdata.venv_compartilhada (não usa mais PASTA_VENV_HEN)
+       Import lazy dentro de cada função helper (_venv_pasta, _python_venv,
+       _venv_existe) — seguro para chamadas antes de appdata.inicializar()
+
+  terminal_tab_widget.py (_NUCLEO_/APP/)
+    ✅ Botão 🐍 no corner widget → abrir_aba_venv_hen()
+    ✅ Import lazy: from _MOTORES_._VENV_hen_.painel import PainelVenvhen
+    ✅ Singleton: se painel já aberto → foca; não duplica
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+# COMPORTAMENTO ESPERADO — COMO DEVE FUNCIONAR
+
+  A _venv_hen_ é OPCIONAL. O usuário decide se quer criar ou não.
+  A IDE nunca cria automaticamente — só se o usuário clicar "Criar".
+
+  FLUXO DO USUÁRIO:
+    1. Usuário clica no botão 🐍 na barra do terminal
+    2. PainelVenvhen abre como aba
+    3. Se _venv_hen_ não existe → tela "sem_venv" (botão "Criar")
+    4. Usuário clica "Criar" → tela "criando" (log em tempo real)
+    5. Após criação → tela "pronto" (versão Python + pacotes)
+    6. Usuário instala pacotes opcionais pelos botões rápidos
+       ou futuramente por campo livre
+
+  SE O USUÁRIO NÃO CRIAR:
+    → Tarefas globais usam sys.executable (python da IDE)
+    → Funciona normalmente, só sem os pacotes pesados disponíveis
+
+  SE O USUÁRIO CRIOU:
+    → appdata.venv_compartilhada_existe == True
+    → Tarefas globais devem usar appdata.python_compartilhado
+    → Pacotes de microfone/TTS/acessibilidade ficam disponíveis lá
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+# PENDENTE ⏳
+
+  [ ] Testar a abertura pelo botão 🐍 e a criação da venv com PySide6 no desktop.
+      O ambiente de validação atual não tem PySide6, então só foi possível validar
+      sintaxe, caminhos dos imports e ligação do botão por checagem estática.
+
+  [ ] Guard para pacotes extras
+      A implementação de exigir_pacote() e registrar_abrir_venv() não está presente
+      no código atual; não confundir o texto antigo do status com integração ativa.
+
+  [ ] IMP-A  Campo de instalação livre no painel "pronto"
+      Input QLineEdit + botão "Instalar" para qualquer nome pip.
+      A lógica _instalar_lib(nome_pip, btn) já existe — falta a UI.
+      Arquivo: _VENV_HEN_/painel.py → _criar_tela_pronta()
+      Adicionar abaixo dos botões rápidos:
+        [___nome do pacote___]  [Instalar ▶]
+
+  [ ] IMP-B  Integrar _venv_hen_ nas tarefas globais
+      Arquivo: CONFIGURA_/gerenciador_tarefas.py → _expandir()
+      Adicionar após "python_ativo = sys.executable":
+        from _APPDATA_ import appdata
+        if python_ativo == sys.executable and appdata.venv_compartilhada_existe:
+            python_ativo = appdata.python_compartilhado
+      Isso faz tarefas globais rodarem na _venv_hen_ se ela existir.
+
+  [ ] IMP-C  Verificação de integridade no startup
+      Se _venv_hen_ existe mas python.exe está corrompido/ausente,
+      notificar o usuário (status bar ou tooltip no botão cobra).
+      Arquivo: _APP_/main_window.py → após appdata.inicializar()
+        QTimer.singleShot(2000, self._verificar_venv_hen)
+      Método _verificar_venv_hen():
+        from _APPDATA_ import appdata
+        if appdata.venv_compartilhada_existe: return  # tudo ok
+        # se pasta existe mas python.exe não → mostra aviso discreto
+
+  [ ] IMP-D  Botão de desinstalar pacote individual
+      Na lista de pacotes instalados, adicionar [×] por linha.
+      Arquivo: _VENV_HEN_/painel.py → _ao_listar_pacotes()
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+# HISTÓRICO
+
+  Sessão 13 (2026-06-29)
+    - Pasta _VENV_hen_/ criada no topo (mesmo nível de _APPDATA_/)
+    - painel_venv_hen.py movido: _TERMINAIS_/ → _VENV_hen_/painel.py
+    - Migrado de PASTA_VENV_hen → appdata.venv_compartilhada (lazy import)
+    - Import em terminal_tab_widget.py atualizado para novo caminho
+    - _btn_run duplicado removido; # DEPOIS limpos em terminal_tab_widget.py
+    - Tooltip do botão cobra atualizado: "Ambiente _venv_hen_"
+    - _DOC_VENV_hen_.txt e _STATUS_VENV_hen_.txt criados

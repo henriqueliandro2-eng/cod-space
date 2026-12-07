@@ -1,0 +1,164 @@
+hen-IDE — MOTOR DE INTELIGÊNCIA ARTIFICIAL
+Documento técnico do módulo
+
+1. PROPÓSITO
+
+O motor INTELIGENCIA_ARTIFICIAL oferece o painel de conversa com IA da IDE,
+configuração de provedores e papéis, agentes auxiliares, contexto e memória
+por projeto, ferramentas de leitura/edição e uma árvore para navegar nos dados
+de conhecimento armazenados em .hen.
+
+É um motor opcional carregado pelo MotorLoader. A classe de entrada é
+Ias.painel_ia.PainelIA. HenTree é uma interface separada carregada pelo núcleo
+depois da inicialização do painel principal. A integração usa contratos/host
+do núcleo para obter o projeto, abrir arquivos, operar o terminal e solicitar
+recursos compartilhados, evitando depender diretamente da MainWindow em cada
+componente.
+
+2. ORGANIZAÇÃO DOS PACOTES
+
+Raiz:
+- __init__.py: pacote do motor.
+- Ias/: painel principal, chat, configuração, agentes, ferramentas e memória.
+- HenTree/: painel para navegar na pasta .hen de um projeto.
+- _INFRA_CONHECIMENTO_/: documentação técnica, regras e guia do motor.
+
+Ias — interface e configuração:
+- painel_ia.py: orquestra o estado do painel, projeto, contexto, histórico,
+  workers, provedores, ferramentas e preparação do fluxo de IA.
+- ias.py: widgets do chat, histórico visual, streaming, Markdown/código,
+  anexos, perguntas rápidas e captura/transcrição de voz.
+- painel_config_ia.py: configuração embutível em aba, com provedores, papéis,
+  system prompt, perguntas e módulos opcionais.
+- ias_dialogs.py: diálogos de provedores e componentes de configuração,
+  incluindo o diálogo legado.
+- ias_Config.py: valores padrão e persistência global/local da configuração.
+- ias_perguntas.py: editor/modelo de perguntas por categoria, rótulo e prompt.
+- ias_highlighter.py: realce de sintaxe nos blocos de código do chat.
+- _regexes.py: padrões para protocolos HEN, arquivos mencionados, contexto web
+  e classificação de mensagens.
+- __init__.py: pacote Ias.
+
+Ias/agentes:
+- ias_works.py: chamadas aos provedores e entrega de respostas em streaming.
+- ias_worker_base.py: base compartilhada de chamadas para workers auxiliares.
+- ias_orquestrador.py: controla pipeline, workers, escolha/fallback de
+  provedores, grafo e auxiliares.
+- ias_handlers.py: interpreta ferramentas e instruções textuais emitidas pela
+  IA e conecta as operações ao painel.
+- ias_planejador.py: agente auxiliar de planejamento.
+- ias_critico.py: agente auxiliar de crítica/revisão.
+- hen_interrogacao/: implementação usada pelo fluxo principal para análise
+  hen? e memória associada.
+- hein_interrogacao/: implementação paralela/legada de componentes hen?/hein.
+- Os __init__.py declaram os pacotes.
+
+Ias/ferramentas:
+- ias_leitor.py: varredura de projeto, filtros, conteúdo e contexto para IA.
+- ias_ast_scanner.py: extração de estrutura e dependências; AST Python e
+  análise heurística para JS/TS.
+- ias_ferramentas.py: leitura/criação/edição/remoção/listagem, backups e
+  execução relacionada ao protocolo de ferramentas.
+- ias_autonomia.py: instruções de autonomia incorporadas ao prompt.
+- ias_hen.py: memória, histórico, dados de projeto e operações auxiliares HEN.
+- ias_hein.py: implementação paralela com responsabilidades sobrepostas.
+- __init__.py: pacote de ferramentas.
+
+Ias/memoria:
+- estado.py: estrutura de estado usada pelo fluxo de conversa.
+- grafo.py: construção e execução do fluxo LangGraph, com sinais/relays Qt.
+- provedor.py: adaptador de modelos de chat para diferentes provedores.
+- nos/recuperador.py: recuperação de contexto AST e contexto vetorial quando
+  disponível.
+- nos/consolidador.py: consolidação/resumo do histórico.
+- nos/planejador.py: etapa de planejamento.
+- nos/respondedor.py: etapa de resposta principal.
+- nos/critico.py: revisão/crítica.
+- nos/hen_no.py e nos/hein_no.py: etapas de análise hen?/hein.
+- persistencia/checkpointer.py: persistência de estado em SQLite.
+- vetores/embedder.py: geração de embeddings.
+- vetores/indice.py: indexação e consulta FAISS de trechos de código.
+- __init__.py em cada subpacote: declaração dos pacotes.
+
+HenTree:
+- painel.py: árvore baseada em QFileSystemModel sobre a pasta .hen do projeto;
+  a seleção de arquivo é comunicada ao núcleo para abertura no editor.
+- __init__.py: pacote HenTree.
+
+_INFRA_CONHECIMENTO_:
+- README.md: apresentação/entrada da documentação do subsistema.
+- arquitetura.md: visão arquitetural e componentes.
+- ia_provedores.md: orientação sobre provedores.
+- ide_guia.md: guia de uso/contexto da IDE para o motor.
+- modulos.md: descrição dos módulos e recursos.
+- regras.md: regras operacionais/documentação de implementação.
+
+3. FLUXO DE CONVERSA
+
+1. O núcleo carrega PainelIA sob demanda.
+2. O painel recebe o host, o tema e o contexto de projeto/editor.
+3. A preparação pode ler o projeto, criar/atualizar contexto AST e preparar
+   memória/grafo/índice em workers.
+4. A mensagem do usuário é combinada com as instruções do sistema, contexto
+   disponível, configurações e dados de memória.
+5. O fluxo usa LangGraph quando as dependências e o caminho correspondente
+   estão disponíveis; há também workers de chamada direta/legada.
+6. O resultado é transmitido ao chat e protocolos textuais HEN são roteados
+   para handlers e ferramentas.
+7. O estado e o histórico do projeto são persistidos na pasta .hen.
+
+Os nós de memória disponíveis cobrem recuperação, consolidação, planejamento,
+resposta, crítica e hen?/hein?. A presença de um nó no código não significa
+que toda mensagem percorra esse nó; observar a configuração de arestas e os
+fallbacks ativos.
+
+4. PROVEDORES E PERSISTÊNCIA
+
+Papéis de provedor: principal, hen, planejador, crítico, núcleo,
+documentador e exportar. Provedores externos usam endpoint/modelo/chave; o
+Ollama é tratado como provedor interno.
+
+Configuração global:
+- AppData/ia/ias_provedores.json — lista de provedores e prioridade por papel.
+- AppData/ia/perguntas_usuario.json e perguntas.json — perguntas rápidas.
+- AppData/ia/system_prompt.json — prompt adicional compatível.
+- AppData/ia/urls_modelos_custom.json — URLs e modelos customizados.
+- QSettings("AIIDE", "config") — configuração legada do painel.
+
+Dados por projeto:
+- .hen/ia/ — histórico, memória, dependências, estado SQLite, logs e dados
+  específicos dos agentes.
+- .hen/vetores/ — índice vetorial e metadados, se o recurso estiver disponível.
+- .hen/backups/ — cópias auxiliares das operações.
+- .hen/nucleo/ — documentos complementares de contexto quando presentes.
+
+A configuração da IA não é armazenada no diretório do projeto; histórico,
+memória e índices são contextuais ao projeto.
+
+5. DEPENDÊNCIAS E LIMITAÇÕES
+
+O código integra PySide6, requests, openai e, opcionalmente, LangChain/
+LangGraph, checkpoint SQLite, FAISS, sentence-transformers/NumPy e recursos
+de voz/transcrição (sounddevice ou PyAudio, faster-whisper e FFmpeg). A
+disponibilidade efetiva depende do ambiente e dos módulos instalados.
+
+O protocolo HEN-EXEC possui verificações no código, mas não constitui
+isolamento de processo/sistema operacional. A segurança efetiva de ações
+precisa ser avaliada considerando os handlers, confirmações, permissões e
+limites de cada operação.
+
+Arquivos hen_interrogacao/hein_interrogacao e ias_hen/ias_hein apresentam
+responsabilidades sobrepostas. O fluxo central observado seleciona
+hen_interrogacao. A documentação em _INFRA_CONHECIMENTO_ pode divergir de
+implementações atuais; ver o arquivo de status para pontos específicos.
+
+6. INTEGRAÇÃO EXTERNA
+
+- MotorLoader registra a classe PainelIA como entrada do motor opcional.
+- MainWindowBase carrega PainelIA e HenTree de forma lazy.
+- A barra lateral direita apresenta as ações do painel IA.
+- TerminalTabWidget hospeda a aba Configurações da IA.
+- O host/contratos do núcleo fornecem projeto, abertura de arquivos, terminal
+  e venv compartilhada.
+- O adaptador do SAC consulta o papel de IA pela capacidade ai_provider.
+

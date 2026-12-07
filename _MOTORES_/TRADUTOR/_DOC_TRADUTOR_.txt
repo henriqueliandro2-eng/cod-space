@@ -1,0 +1,76 @@
+# _MOTORES_/TRADUTOR — documentação oficial
+
+Atualizado em 2026-12-01.
+
+## Finalidade e arquitetura
+
+Tradutor local, determinístico e sem rede. O motor mantém a sequência:
+
+`C0a normalização → C2 regex → C1 frases → C0b Cofre → C3 palavras → C4 pós-processamento`.
+
+O cache continua com 512 entradas. A função pública aceita
+`traduzir(texto, contexto=None)`; o contexto identifica a origem, sem alterar
+o resultado nem a chave do cache.
+
+As tabelas e o orquestrador têm uma única fonte oficial em
+`_MOTORES_/TRADUTOR/`. `COMPARTILHADO_/TRADUZIR/` mantém compatibilidade:
+fachadas e módulos de dados reexportam os objetos oficiais, sem tabelas
+duplicadas.
+
+## Inventário atual
+
+- C1: 891 frases.
+- C2: 82 padrões.
+- C3: 2360 entradas.
+- C0: normalização, proteção de aspas, caminhos, código, classes de erro,
+  pacotes e versões.
+- C4: restauração do Cofre, limpeza, capitalização e remoção de redundâncias.
+
+A lista completa de quantidades por categoria, bem como as lacunas observadas
+por motor, está em `RESPOSTA_GEMINI.txt`.
+
+## Preferência do usuário
+
+`traducao_ativa()` e `definir_traducao_ativa(bool)` controlam o estado em
+memória. `CONFIGURA_.gerenciador_configurar.GerenciadorConfigurar` persiste
+`traducao_ativa` em `configurar.json`, notifica componentes registrados e usa
+`True` como padrão para configurações antigas.
+
+O botão `PT-BR` / `EN` na barra de status alterna essa preferência. Desativada,
+a API retorna a string original sem aplicar as camadas.
+
+## Integrações
+
+- GITS: mensagens apresentadas pelo terminal Git, incluindo status de arquivos,
+  rejeições `non-fast-forward`/`stale info`, mensagens de merge, progresso de
+  objetos e configuração de branch.
+- EXECUTAVEL: saída visível do build local e do release, além de cabeçalhos.
+- AMBIENTE_python: progresso da migração da `.venv` e linhas de saída do pip
+  passam pelo adaptador, respeitando a preferência global.
+- TERMINAIS: Run, pydoc e saída recebida do PowerShell; comandos digitados não
+  recebem tradução.
+- EDITORES: mensagens do Outline, lint, tooltips e régua de erros.
+- LOG_: avisos Qt e exceções acrescentam uma seção traduzida; a mensagem técnica
+  e o stack trace original permanecem intactos.
+
+## Compatibilidade e testes
+
+Imports antigos continuam suportados:
+
+```python
+from COMPARTILHADO_.TRADUZIR.tradutor_erros import traduzir
+```
+
+Código novo deve importar de `_MOTORES_.TRADUTOR`; o pacote compartilhado é
+somente uma ponte de compatibilidade.
+
+Testes executáveis:
+
+- `python -m _MOTORES_.TRADUTOR._testes`
+- `python -m COMPARTILHADO_.TRADUZIR._testes`
+
+Os testes cobrem regressões, compatibilidade, chave global, persistência,
+contagens de Git, mensagens Qt e preservação de caminhos/identificadores em logs.
+Também cobrem flags CLI, referências Git, SHA de 7 a 40 caracteres, URLs,
+preservação de `main`, mensagens Git/PyInstaller e a preferência ligada/
+desligada na saída do ambiente Python e do migrador de `.venv`.

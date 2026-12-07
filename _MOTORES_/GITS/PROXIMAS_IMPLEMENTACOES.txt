@@ -1,0 +1,339 @@
+# 📁 _MOTORES_/Git/PROXIMAS_IMPLEMENTACOES.txt
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+hen IDE — Módulo _MOTORES_/Git
+Criado: 2026-11-10
+Origem: incidente real ao salvar o projeto CONTROL_PROD_HelSync
+Leia também: _DOC_GIT.txt (como o módulo funciona) e
+             _STATUS_GIT.txt (o que já existe e o que está pendente)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+
+# ═══════════════════════════════════════════════════════════════
+# 1. O QUE ACONTECEU
+# ═══════════════════════════════════════════════════════════════
+
+Contexto: o usuário tentou salvar no Git um projeto cujo .gitignore
+estava incompleto (banco de dados, pasta de ferramentas com ffmpeg,
+backups e a pasta .hen da própria IDE ainda não estavam ignorados).
+
+Sintoma: o salvar falhou com a mensagem (versão em português do git):
+
+  fatal: incapaz de criar '.../.git/index.lock': arquivo já existe.
+  Outro processo git parece estar em execução neste repositório...
+  Remova o arquivo manualmente para continuar.
+
+O erro se repetiu em TODOS os comandos seguintes (git rm, git add,
+git commit), porque a trava continuava lá. O usuário não sabia o que
+era o arquivo, onde ficava, nem como remover, e ficou preso.
+
+Fatos confirmados no incidente:
+  - O index.lock estava presente; ao ser apagado manualmente (com a IDE
+    e os programas com Git fechados), os comandos voltaram a funcionar.
+  - O git status mostrava .hen/index.db-wal e .hen/index.db-shm como
+    modificados: arquivos internos da própria IDE estavam rastreados.
+  - O .gitignore já tinha as regras novas, mas os arquivos continuavam
+    aparecendo, porque .gitignore só vale para arquivos ainda não
+    rastreados. Foi preciso git rm -r --cached.
+  - Houve um erro paralelo de uso: o PowerShell abriu na pasta errada
+    (C:\Users\...) e comandos colados se juntaram numa linha. Isso é
+    problema de quem digita no terminal externo, não da IDE, mas mostra
+    por que o usuário precisa de botões em vez de comandos.
+  - O commit final foi: 187 arquivos alterados, 46243 inserções, 6002
+    remoções, sem banco, ffmpeg nem .hen. As pastas novas somavam
+    poucos MB, então nada pesado entrou desta vez.
+
+Causa do index.lock — o que NÃO está confirmado:
+  O motivo exato de a trava ter ficado não foi comprovado. Hipóteses:
+  (a) um git interrompido ou travado numa operação anterior (a primeira
+      tentativa de salvar já tinha falhado antes de qualquer comando
+      manual); (b) a IDE ou outro programa com Git integrado rodando git
+      em segundo plano no mesmo repositório; (c) antivírus segurando a
+      pasta .git. Por isso a solução precisa tratar o sintoma (trava
+      órfã) com verificação, e não presumir uma causa única.
+
+
+# ═══════════════════════════════════════════════════════════════
+# 2. COMO FOI RESOLVIDO À MÃO (é o que os botões devem automatizar)
+# ═══════════════════════════════════════════════════════════════
+
+  1. Fechar a IDE e qualquer programa com Git integrado
+  2. Confirmar que não há git.exe rodando
+  3. Apagar .git/index.lock
+  4. git rm -r --cached --ignore-unmatch <pastas/arquivos pesados>
+     (tira do índice sem apagar do disco)
+  5. git status --short para conferir o que vai entrar
+  6. git add . → git commit
+
+Resultado: funcionou. Falta a IDE fazer isso sozinha, com segurança.
+
+
+# ═══════════════════════════════════════════════════════════════
+# 3. IMPLEMENTAÇÕES NOVAS
+# ═══════════════════════════════════════════════════════════════
+
+Legenda: [ ] pendente   [✓] feito   [~] em andamento
+
+
+────────────────────────────────────────────────────────────────
+IMP-15  TRAVA DE SEGURANÇA ANTES DE SALVAR / ENVIAR   [ ]
+────────────────────────────────────────────────────────────────
+
+ARQUIVOS: c__git_ui_projeto.py (_ao_salvar e _ao_enviar),
+          git_gerente.py (funções de análise), CONFIGURA_/__init__.py
+          (limites e padrões), b__git_ui_conta.py (publicação inicial)
+
+COMPORTAMENTO ESPERADO:
+  Antes do git add (botão "Salvar no Git") a IDE confere o que está
+  prestes a entrar. Se encontrar algo suspeito, NÃO segue sozinha:
+  abre um pop-up (HenPopup) em português simples, por exemplo:
+
+    "Atenção: esta pasta parece pesada e normalmente não deve ir para
+     o Git:
+       • .venv           —  ~480 MB
+       • _BANCOS_/Base_Dados.db — 120 MB
+       • _FERRAMENTAS_/ffmpeg   — 95 MB
+     O GitHub recusa arquivos acima de 100 MB."
+
+  Botões do pop-up:
+    [ Ignorar e limpar ]  → acrescenta as entradas ao .gitignore (sem
+                            duplicar linhas), retira do índice com
+                            git rm --cached (sem apagar do disco) e
+                            continua o salvar
+    [ Salvar assim mesmo ]→ segue sem alterar nada
+    [ Cancelar ]          → aborta; é o botão padrão
+
+  A mesma checagem, mais simples, vale antes do "Enviar pro GitHub":
+  avisar se algum arquivo dos commits ainda não enviados passa do
+  limite do GitHub (arquivos acima de 100 MB são recusados no push;
+  acima de 50 MB o GitHub emite aviso).
+  Também vale na publicação inicial do projeto (que faz git add).
+
+O QUE A TRAVA DEVE DETECTAR (critérios propostos; limites ficam em
+CONFIGURA_/__init__.py para ajustar sem mexer no código):
+  1. Arquivo individual acima de um limite (proposta: 50 MB para
+     avisar; 100 MB como bloqueio forte).
+  2. Pasta nova ou alterada cujo tamanho somado passe de um limite
+     (proposta: 100 MB).
+  3. Quantidade muito grande de arquivos novos (proposta: acima de
+     alguns milhares), sinal típico de .venv, node_modules etc.
+  4. Nomes conhecidos de pasta/arquivo que raramente devem ir pro Git:
+     .venv, venv, env, node_modules, __pycache__, .hen, dist, build,
+     *.db, *.db-wal, *.db-shm, *.db-journal, *.sqlite, *.log, backups,
+     ffmpeg, e extensões pesadas (*.mp4, *.mov, *.zip, *.exe).
+  5. Arquivos já rastreados que o .gitignore atual manda ignorar (é o
+     mesmo cálculo do botão "Limpar .gitignore").
+
+COMO IMPLEMENTAR (sugestão, a IA implementadora deve dar opinião):
+  - Tudo em _em_thread — nunca na thread da UI. Se a análise levar
+    tempo, mostrar "Verificando o projeto..." no terminal Git.
+  - Para não varrer milhares de arquivos à toa: usar git status
+    --porcelain (sem -uall), que lista pastas não rastreadas
+    recolhidas (ex.: "?? .venv/"); calcular o tamanho só das pastas
+    suspeitas e parar de contar ao passar do limite.
+  - Para arquivos alterados/rastreados: os.path.getsize nos caminhos
+    do git status.
+  - Para "rastreado mas ignorado": reaproveitar
+    GerenciadorGit.limpar_cache_gitignore() — [VERIFICAR] em versões
+    recentes do Git o -i exige -c junto (git ls-files -c -i
+    --exclude-standard); testar com a versão instalada e corrigir se
+    o botão atual falhar.
+  - Mostrar no pop-up no máximo ~10 itens, os maiores primeiro, com
+    "e mais N itens" quando passar disso.
+  - Sem bibliotecas externas (stdlib + PySide6).
+
+REGRAS:
+  - Nunca apagar arquivos do disco; só .gitignore e índice.
+  - Nunca agir sem confirmação. Padrão do pop-up = Cancelar.
+  - Escrever no .gitignore sem duplicar linhas e sem apagar o que
+    o usuário já escreveu (acrescentar no final).
+
+COMO TESTAR:
+  1. Projeto com pasta de ~150 MB fora do .gitignore → pop-up aparece
+     e lista a pasta.
+  2. "Ignorar e limpar" → .gitignore atualizado, git status sem a pasta,
+     pasta continua no disco, salvar conclui.
+  3. "Cancelar" → nada muda, nenhum commit criado.
+  4. Projeto limpo → nenhum pop-up, salvar normal e sem atraso perceptível.
+
+
+────────────────────────────────────────────────────────────────
+IMP-16  AÇÕES SEGURAS PARA FALHAS AO SALVAR NO GIT   [~]
+        O botão "Salvar no Git" trata falhas comuns com ações contextuais.
+        Não cobre push/pull nem corrige falhas desconhecidas automaticamente.
+────────────────────────────────────────────────────────────────
+
+ARQUIVOS: git_gerente.py (verificar/remover a trava), c__git_ui_projeto/
+          _projeto.py (fluxo de salvar e repetição), git_terminal.py
+          (botão de recuperação no terminal)
+
+COMPORTAMENTO IMPLEMENTADO NO SALVAMENTO:
+  Quando "Salvar no Git" falhar com "index.lock" na mensagem, o
+  terminal Git deixa de mostrar só o texto técnico e passa a mostrar,
+  em português simples:
+
+    "O Git ficou travado por um arquivo temporário (index.lock).
+     Isso costuma acontecer quando uma operação anterior foi interrompida.
+     Clique em 'Destravar e tentar de novo'."
+
+  e exibe o botão [ Destravar e tentar de novo ].
+
+  Ao clicar:
+    1. Conferir se há algum processo Git em execução. Se houver, avisar
+       para aguardar e não apagar a trava.
+    2. Conferir a idade de .git/index.lock. Se tiver menos de 10 segundos,
+       avisar para aguardar e não apagar.
+    3. Pedir confirmação (HenPopup.confirmar): "Remover a trava e
+       tentar de novo? Nenhum arquivo do seu projeto será apagado."
+    4. Remover SOMENTE .git/index.lock (os.remove).
+       - Se der PermissionError / arquivo em uso: mensagem "Outro programa
+         está usando o Git deste projeto. Feche programas com Git
+         integrado (outros editores, GitHub Desktop) ou o antivírus
+         escaneando a pasta, e tente de novo." Não insistir.
+    5. Repetir UMA vez o salvamento que falhou.
+       Se falhar de novo, mostrar o erro normalmente, sem loop.
+
+REGRAS:
+  - A IDE NUNCA encerra processos do sistema sozinha (nem Stop-Process
+    em git.exe): só avisa.
+  - Só remove index.lock. Outros .lock em .git (HEAD.lock, refs, etc.)
+    ficam fora do escopo desta IMP.
+  - Detectar pela substring "index.lock", que não depende do idioma da
+    mensagem do git.
+  - Todo o fluxo em thread; atualizar a UI pelo mecanismo existente
+    (_em_thread / Signal).
+  - Registrar com log (nunca print()).
+
+COMO TESTAR:
+  1. Criar manualmente .git/index.lock com a IDE ociosa, clicar em
+     "Salvar no Git" → mensagem em português + botão aparece.
+  2. Clicar no botão → trava removida, salvar repetido e concluído.
+  3. Segurar o arquivo aberto por outro programa → mensagem de "outro
+     programa está usando", sem apagar nem entrar em loop.
+  4. Com uma operação Git real em andamento → não remove.
+
+OUTRAS FALHAS COMUNS NO SALVAMENTO:
+  - Identidade ausente: pedir nome/e-mail, confirmar, gravar somente na
+    configuração local deste repositório e repetir o salvamento.
+  - Conflito: explicar que precisa de resolução manual e abrir o painel de
+    alterações; nunca sobrescrever arquivos em conflito.
+  - Caminho longo no Windows: pedir confirmação, ativar core.longpaths
+    somente neste repositório e repetir o salvamento.
+  - Falta de espaço ou permissão: explicar o que corrigir e oferecer uma
+    nova tentativa manual, sem insistir automaticamente.
+  - Nenhuma alteração: informar que não há commit a criar e permitir abrir
+    as alterações.
+  - Índice danificado, repositório inválido ou erro desconhecido: não apagar,
+    reescrever nem recriar arquivos automaticamente; explicar e permitir
+    copiar o diagnóstico do terminal.
+
+INTEGRAÇÃO COM IMP-15:
+  A recuperação durante "Ignorar e limpar" (git rm --cached) continua
+  pendente; a implementação atual cobre somente "Salvar no Git".
+
+
+────────────────────────────────────────────────────────────────
+IMP-17  .GITIGNORE PADRÃO NA PUBLICAÇÃO INICIAL   [ ]
+────────────────────────────────────────────────────────────────
+
+ARQUIVO: b__git_ui_conta.py (_ao_publicar_projeto), git_gerente.py
+
+PROBLEMA: no incidente, o projeto foi para o Git sem .gitignore
+adequado e rastreou arquivos da própria IDE (.hen/index.db-wal e
+.hen/index.db-shm) e dados locais.
+
+COMPORTAMENTO ESPERADO:
+  Na publicação inicial (antes do primeiro git add), se não existir
+  .gitignore, criar um com padrões seguros; se existir, acrescentar o
+  que faltar, sem duplicar nem remover linhas do usuário. Padrões
+  propostos:
+    __pycache__/    *.py[cod]
+    .venv/  venv/  env/
+    .hen/
+    *.db  *.db-journal  *.db-wal  *.db-shm
+    *.log
+    dist/  build/
+    .idea/  .vscode/
+  (Um projeto que realmente precise versionar algum .db removerá a
+  linha; o padrão é o lado seguro.)
+  Avisar no terminal o que foi criado/acrescentado.
+
+TESTAR: publicar um projeto sem .gitignore → arquivo criado antes do
+primeiro commit; commit inicial sem pasta de ambiente virtual nem .hen.
+
+
+────────────────────────────────────────────────────────────────
+IMP-18  CONDENSAR AVISOS "LF will be replaced by CRLF"   [ ]
+────────────────────────────────────────────────────────────────
+
+ARQUIVO: git_gerente.py (_executar / tratamento da saída do git add),
+         git_terminal.py
+
+PROBLEMA: ao adicionar muitos arquivos no Windows, o git imprimiu
+mais de 150 linhas de "warning: in the working copy of '...', LF will
+be replaced by CRLF the next time Git touches it". Não impedem nada,
+mas escondem as mensagens que importam.
+
+COMPORTAMENTO ESPERADO:
+  Agrupar essas linhas em uma só no terminal Git, por exemplo:
+  "Aviso do Git: N arquivos terão a quebra de linha convertida (LF →
+  CRLF). É normal no Windows e não impede o salvar." Erros reais
+  continuam aparecendo na íntegra.
+  (Opcional, a IA decide se vale: sugerir um .gitattributes — não
+  mexer em core.autocrlf do usuário sem avisar.)
+
+
+# ═══════════════════════════════════════════════════════════════
+# 4. OUTROS PENDENTES (detalhes em _STATUS_GIT.txt)
+# ═══════════════════════════════════════════════════════════════
+
+  [x] IMP-04  Descrição do repositório enviada à API e sugerida a partir
+              dos metadados locais ou do README (implementado em 2026-11-11)
+  [ ] IMP-11  Histórico inline na aba Git
+  [ ] IMP-12  Restaurar remote origin ao reabrir projeto publicado
+  [?] IMP-13  Nome da conta na Tela 3 (provavelmente já coberto por IMP-09)
+  [?] IMP-14  Vincular repositório existente (provavelmente já coberto
+              por IMP-10; confirmar)
+  [ ] Mensagem em português para falha de push sem remoto
+  [ ] Conectar conectar_painel_git na main_window
+  [ ] Hook pre-push do Núcleo
+  [ ] Git add seletivo com arquivos_staging_selecionados()
+
+
+# ═══════════════════════════════════════════════════════════════
+# 5. ORDEM SUGERIDA
+# ═══════════════════════════════════════════════════════════════
+
+  1. IMP-16  (o usuário ficou preso nisso; solução pequena e isolada)
+  2. IMP-15  (evita o problema na origem; maior e mexe no fluxo de salvar)
+  3. IMP-17  (complementa a trava no momento da publicação)
+  4. IMP-18  (conforto de leitura do terminal)
+  5. Demais pendentes da seção 4
+
+Uma IMP por vez. Depois de cada uma: informar quais arquivos copiar
+e como testar, e aguardar confirmação antes de seguir.
+
+
+# ═══════════════════════════════════════════════════════════════
+# 6. COMO A IA IMPLEMENTADORA DEVE TRABALHAR
+# ═══════════════════════════════════════════════════════════════
+
+Antes de alterar código:
+  - Ler o código atual dos arquivos citados e confirmar o que já
+    existe (várias IMPs antigas podem estar parcialmente feitas).
+  - Dizer se concorda com a abordagem sugerida em cada IMP, se vê
+    problema técnico (principalmente nos limites propostos, na
+    detecção de git.exe e no ls-files -i) e o que faria diferente.
+  - Só então implementar.
+
+Regras gerais herdadas do planejamento anterior:
+  - Mostrar ANTES e DEPOIS — nunca o arquivo inteiro.
+  - Menor alteração possível — nunca tocar no que funciona.
+  - Todo processamento pesado fora da UI thread (QThread/_em_thread).
+  - Sem bibliotecas externas — PySide6 + stdlib Python.
+  - Nunca confundir as três venvs (IDE / usuário / _venv_hen_).
+  - Em caso de dúvida: perguntar antes de alterar.
+  - Nunca criar _DOC_SESSAO_ de nenhum tipo.
+  - Textos para o usuário em português simples, sem jargão do Git.
+  - Constantes (limites, padrões, cores) em CONFIGURA_/__init__.py.
+  - Usar log (LOG_/log.py), nunca print().

@@ -1,0 +1,197 @@
+# 📁 _MOTORES_/_DOC_MOTORES_.txt
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+hen IDE — Módulo _MOTORES_
+Última atualização: 2026-11-30 (tradutor offline oficial)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+# OBJETIVO
+Documenta os motores opcionais da IDE e os componentes do painel lateral.
+Divide-se em duas regiões verticais:
+  - Superior: File Tree permanente do núcleo (`_NUCLEO_/FILE_TREE/`)
+  - Inferior: PainelAbasInferior (Git e Executável em abas)
+  - Serviço transversal: TRADUTOR (mensagens técnicas em PT-BR)
+
+
+─────────────────────────────────────────────────────────────────
+# RESPONSABILIDADES
+─────────────────────────────────────────────────────────────────
+
+File Tree (`_NUCLEO_/FILE_TREE/`; ver `_DOC_FILETREE_.txt`):
+  - É componente permanente do núcleo, não está no catálogo dos onze motores.
+  - Recebe serviços e notificações pelo contrato FileTreeHost.
+  - O import público legado `_MOTORES_.FILE_TREE.PainelArquivos` é um shim.
+
+TRADUTOR (`_MOTORES_/TRADUTOR/`):
+  - Motor offline sem Qt nem dependências externas.
+  - Ativo por padrão nos perfis; o usuário pode alternar PT-BR/EN na statusbar.
+  - Os imports antigos de `COMPARTILHADO_/TRADUZIR/` continuam como shims.
+  - A documentação e o inventário ficam em `_MOTORES_/TRADUTOR/`.
+
+PainelAbasInferior (painel_abas_inferior.py):
+  - Hospedar 2 abas com botões customizados (AbaInferiorBotao):
+      Aba 0 — Git         → PainelGitHub
+      Aba 1 — Executável → PainelExecutavel
+  - Renderizar barra de abas com linha de borda inferior via QPainter
+  - Trocar entre abas via QStackedWidget
+  - conectar_painel_arquivos(painel): registra referência ao PainelArquivos
+    para desativar staging ao sair da aba Git (_trocar(indice != 0))
+  - Staging mode: ao trocar para Executável, chama
+    PainelArquivos.sair_modo_staging() automaticamente
+  - Aba Executável grava nome, versão, ícone e arquivo inicial no projeto;
+    emite abrir_executavel_config para abrir o Explorer central
+
+
+─────────────────────────────────────────────────────────────────
+# ARQUIVOS
+─────────────────────────────────────────────────────────────────
+
+  File Tree                → implementação em `_NUCLEO_/FILE_TREE/`
+                            → composição descrita em `_NUCLEO_/FILE_TREE/_DOC_FILETREE_.txt`
+
+  painel_abas_inferior.py   PainelAbasInferior: container das 2 abas
+                            _BarraAbas: barra de abas com borda inferior
+                            via QPainter + hot-reload de tema
+                            AbaInferiorBotao: botão de aba estilizado
+                            (cantos arredondados, mesmo padrão da BarraTitulo)
+                            conectar_painel_arquivos(painel): liga ao FileTree
+                            para coordenar modo staging
+
+  Git/                      Subpasta — integração Git/GitHub completa
+                            (ver _DOC_GIT.txt nesta subpasta)
+
+  painel_EXECUTAVEL.py      PainelEXECUTAVEL: configuração do build por projeto
+                             (ver _MOTORES_.EXECUTAVEL/_DOC_MOTORES_/EXECUTAVEL.txt)
+
+
+─────────────────────────────────────────────────────────────────
+# FLUXO INTERNO
+─────────────────────────────────────────────────────────────────
+
+Abertura de projeto:
+  MainWindow.abrir_projeto(caminho)
+    → PainelArquivos.set_projeto(caminho)
+         → QFileSystemModel.setRootPath(caminho)
+         → QTreeView.setRootIndex(...)
+         → _WorkerGit(caminho) em QThread → git status
+              → concluido(dict) → _status_git atualizado (arquivos + pastas)
+              → _DelegateGit colore arquivos E pastas com status herdado
+
+Clique simples no FileTree (modo normal):
+  → sinal arquivo_clicado_simples(caminho)
+  → MainWindow troca para aba já aberta (NUNCA abre arquivo novo)
+
+Clique simples no FileTree (modo staging):
+  → togla staging_checks[caminho_key]
+  → viewport().update() — checkbox redesenhado
+
+Duplo clique no FileTree:
+  → sinal arquivo_selecionado(caminho)
+  → MainWindow abre o arquivo no editor
+
+Revelar arquivo (ao trocar aba no editor):
+  → PainelArquivos.revelar_arquivo(caminho)
+  → QTreeView.scrollTo() + setCurrentIndex()
+
+Troca de aba inferior:
+  AbaInferiorBotao clicado
+    → QStackedWidget.setCurrentIndex(i)
+    → botão ativo recebe property("ativa", "true")
+     → se indice != 0: PainelArquivos.sair_modo_staging()
+     → índice 1: mostra PainelExecutavel
+
+Ativação do modo staging (ao clicar botão "Main" no Git):
+  GitUIProjeto.abrir_painel_git emitido
+    → base.py → PainelArquivos.entrar_modo_staging()
+         → staging_checks preenchido (todos True)
+         → delegate.set_modo_staging(True)
+         → botões "Marcar tudo / Desmarcar tudo" visíveis
+
+
+─────────────────────────────────────────────────────────────────
+# SINAIS / API PÚBLICA
+─────────────────────────────────────────────────────────────────
+
+  FileTree (componente do núcleo)
+    [Signal] arquivo_selecionado(str)
+             Emitido ao dar duplo-clique em arquivo.
+             Conectado a: main_window.abrir_arquivo()
+    [Signal] arquivo_clicado_simples(str)
+             Emitido ao clicar uma vez em arquivo (fora do staging).
+             Conectado a: main_window para pré-visualização / destaque de aba
+    [Signal] arquivo_enviado_para_ia(str)
+             Emitido ao usar "Enviar para IA" no menu
+    [Signal] executar_arquivo(str)
+             Emitido ao usar "Executar" no menu (.py)
+
+  API PÚBLICA (chamada de _NUCLEO_.APP/main_window.py):
+    PainelArquivos.set_projeto(caminho)         — define raiz ao abrir projeto
+    PainelArquivos.revelar_arquivo(caminho)     — expande árvore até o arquivo
+    PainelArquivos.entrar_modo_staging()        — ativa checkboxes de staging
+    PainelArquivos.sair_modo_staging()          — desativa checkboxes de staging
+    PainelArquivos.arquivos_staging_selecionados() → list[str]
+
+    PainelAbasInferior.conectar_painel_arquivos(painel) — liga as duas peças
+    PainelAbasInferior.set_projeto(caminho)     — repassa para todas as abas
+    PainelAbasInferior.set_arquivo_ativo(caminho) — repassa para aba Git
+     PainelAbasInferior.mostrar_executavel()     — abre a aba Executável
+     PainelAbasInferior.abrir_executavel_config(str) — abre o Explorer no centro
+
+
+# INTEGRAÇÕES
+─────────────────────────────────────────────────────────────────
+
+  _NUCLEO_.APP/main_window/base.py
+    - Recebe sinais: arquivo_selecionado(str), arquivo_clicado_simples(str),
+                     arquivo_enviado_para_ia(str), executar_arquivo(str)
+    - Chama: set_projeto(caminho), revelar_arquivo(caminho)
+    - Chama: painel_git.conectar_painel_arquivos(painel_arquivos)
+    - Conecta: abrir_painel_git → painel_arquivos.entrar_modo_staging()
+
+  _MOTORES_/Git/git_ui.py
+    - PainelGitHub instanciado na Aba 0 do PainelAbasInferior
+
+  _MOTORES_.EXECUTAVEL.PainelEXECUTAVEL
+     - Implementado em _MOTORES_/painel_EXECUTAVEL.py e instanciado
+       na Aba 1 do PainelAbasInferior
+
+  CONFIGURA_.gerenciador_tema
+    - tema_global() lido para cores da barra de abas e itens da árvore
+
+  COMPARTILHADO_.UTILITARIOS.icones
+    - icone_tema() para todos os ícones da árvore e botões
+
+  COMPARTILHADO_.UTILITARIOS.hen_context_menu
+    - henContextMenu para o menu de contexto do FileTree
+
+
+─────────────────────────────────────────────────────────────────
+# REGRAS
+─────────────────────────────────────────────────────────────────
+
+- git status roda em QThread (_WorkerGit) — nunca na thread principal
+- _WorkerGit emite dict com arquivos E pastas (status propagado por prioridade)
+- Clique simples no FileTree em modo staging NUNCA abre arquivo — togla checkbox
+- Clique simples fora de staging NUNCA abre arquivo novo — apenas troca aba
+- Modo staging ativa via abrir_painel_git (botão "Main"), NÃO via troca de aba
+- Modo staging desativa automaticamente ao trocar para aba Executável.
+- conectar_painel_arquivos() deve ser chamado UMA vez após criar os dois widgets
+- Ícones carregados via cache (_cache_icones) para evitar recarregar
+  o mesmo ícone múltiplas vezes
+- Sem strings de fonte hardcoded — ficam em CONFIGURA_/__init__.py
+- Falha silenciosa no _WorkerGit: se git não estiver disponível ou
+  o projeto não for um repo, nenhum indicador é exibido
+
+
+─────────────────────────────────────────────────────────────────
+# OBSERVAÇÕES
+─────────────────────────────────────────────────────────────────
+
+- _WorkerGit é QObject (não QThread direto) — deve ser movido para
+  QThread via moveToThread antes de chamar start()
+- _BarraAbas repinta a linha de borda inferior ao receber
+  QEvent.Type.StyleChange — garante atualização visual no hot-reload de tema
+- AbaInferiorBotao usa o mesmo visual (cantos arredondados + pé em S)
+  da AbaWidget da BarraTitulo para consistência visual
+- staging_checks é dict por referência — painel e delegate compartilham
+  o mesmo objeto; não criar cópia ao passar para o delegate

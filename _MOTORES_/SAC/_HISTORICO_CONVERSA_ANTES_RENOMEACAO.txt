@@ -1,0 +1,108 @@
+# 📁 _MOTORES_/SAC/_HISTORICO_CONVERSA_ANTES_RENOMEACAO.txt
+
+Estou com o contexto completo. Pode mandar o comando quando quiser.
+
+
+Checkpoint made
+8 minutes ago
+
+Worked for 16 seconds
+Isso mesmo. Então você entendeu. Ele vai funcionar com a IA da IDE igual eu faço com você aqui. Eu te dou o comando, te mostro o que tem que arrumar e ela pega e olha. E mando o documento pra ela. Aí ela pega e atualiza ele. Eu não sei como é que vai ser pra ela atualizar esses documentos, se manda pra ela, ou se quando pedir pra analisar o projeto, ela já lê isso. Mas o bom também seria se ela olhasse no documento de NOTAS.hen, que é o que vai estar lá dentro do núcleo. Dá uma olhada na documentação pra você entender. Que eu acho que dela, se o usuário editar alguma coisa lá, dá pra tirar pra arrumar a performance, ou se ele vê algum bug, alguma coisa que tiver escrito lá, ele pode olhar pra usar a performance. Eu não sei como é que vai ser essa introdução de atualização, nem introdução pra ela olhar, não. Você tem que olhar tudo aí e pensar
+
+7 minutes ago
+Analyzing documentation for integration
+
+Analyzing documentation for integration
+Deixa eu olhar os arquivos chave para entender como a IA da IDE consome os dados do núcleo, e como o NOTAS.txt funciona.
+
+
+3 actions
+Agora entendo o sistema completo. A resposta está na função para_system_prompt() do nucleo_conhecimento.py — ela é o coração do que você está descrevendo.
+
+Como funciona hoje: a IA já lê alguns arquivos automaticamente
+
+Toda vez que a IA da IDE responde qualquer coisa, o para_system_prompt() injeta automaticamente no contexto dela:
+
+projeto.md — se o usuário preencheu
+decisoes.md — se o usuário preencheu
+NOTAS.txt — já está lá! (linha 626-632)
+alertas.md
+historico.md (últimas 20 linhas)
+Ou seja: o NOTAS.txt já alimenta a IA automaticamente. Seu instinto estava certo — se o usuário escrever um bug lá, a IA já vê.
+
+O que falta: o _DOC_PERFORMANCE.txt não está no para_system_prompt()
+
+Ele existe manualmente no seu projeto, mas a IA da IDE não o lê automaticamente. Precisaria adicionar ele lá.
+
+Como ficaria a integração completa — dois caminhos:
+
+1. Leitura passiva (sempre ativa): Adicionar _DOC_PERFORMANCE.txt no para_system_prompt() — a IA sempre tem o histórico de performance como contexto, sem o usuário fazer nada.
+
+2. Atualização ativa (por comando): Um botão "Atualizar Performance" em painel_projeto.py — igual ao _ReadmeThread e _SiteThread que já existem — que dispara uma thread com IA. Essa thread:
+
+Lê o _DOC_PERFORMANCE.txt atual
+Lê o NOTAS.txt em busca de mentions de bug/freeze/crash
+Pede pra IA atualizar o documento no esqueleto correto
+O NOTAS.txt vira a ponte natural: o usuário escreve "hoje corrigi freeze no selecionador de 300 linhas — causa era rehighlight síncrono" → a IA vê via system prompt → quando clicar "Atualizar Performance", a thread usa isso como matéria-prima para escrever o fix no formato certo.
+
+Quer que eu implemente isso agora? Seriam mudanças em três arquivos:
+
+nucleo_conhecimento.py — adicionar _DOC_PERFORMANCE.txt no para_system_prompt()
+nucleo_ia.py — adicionar prompt performance em _prompts_padrao()
+painel_projeto.py — botão + thread _PerformanceThread
+
+Worked for 41 seconds
+
+Pasted-PENTE-FINO-PT-NUCLEO-UPGRADE-txt--1784641586159_1784641586160.txt
+Antes de você terminar a implementação, você lê toda a documentação pra entender tudo como funciona, pra estar organizando isso aí certinho. Beleza? Se caso você quiser dar uma olhada nesse documento aqui pra ter mais visibilidade, você já pode tomar sua decisão, já pode implementar isso que eu estou te falando.
+
+5 minutes ago
+
+5 actions
+Agora tenho o quadro completo. Vou implementar tudo de forma cirúrgica em 4 arquivos. Deixa eu começar as edições em paralelo.
+
+
+2 actions
+Tenho tudo que preciso. Vou implementar as 4 alterações em paralelo agora.
+
+
+2 actions
+Agora os outros 3 arquivos em paralelo:
+
+
+4 actions
+Agora os múltiplos pontos de toque em painel_projeto.py — todos em paralelo:
+
+
+2 actions
+Continuando com os pontos restantes em painel_projeto.py — todos em paralelo:
+
+
+2 actions
+Continuando com os pontos restantes em paralelo:
+
+
+10 actions
+Falta o último ponto — atualizar_tema():
+
+
+2 actions
+Implementação completa. Aqui está o resumo do que foi feito em cada arquivo:
+
+nucleo_conhecimento.py — para_system_prompt() O _DOC_PERFORMANCE.txt agora é injetado automaticamente no contexto da IA toda vez que ela responde — as últimas 30 linhas, para não inflar o prompt. Guard: só injeta se o arquivo tiver "LOG DE PERFORMANCE" e mais de 100 chars.
+
+nucleo_ia.py — _prompts_padrao() Nova seção "performance" com a chave "atualizar". O prompt inclui o esqueleto completo (ESTADO DOS SUBSISTEMAS, PRÓXIMAS ÁREAS, REGRAS, ÍNDICE DE SESSÕES, SESSÃO N com ANTES/DEPOIS). Regra embutida: se não tiver nada de performance nas notas, a IA responde SEM_ALTERACAO e o arquivo não é tocado. Editável pelo usuário via Ctrl+8 (PromptNucleoExplorer).
+
+nucleo_documentador.py — gerar_performance() Novo método que:
+
+Lê o _DOC_PERFORMANCE.txt atual (ou começa do zero se não existir)
+Lê NOTAS.txt ou NOTAS.hen (cobre os dois nomes que coexistem no projeto)
+Chama a IA com o prompt de performance
+Se a resposta for SEM_ALTERACAO → não salva, loga info
+Se tiver conteúdo → salva em .hen/nucleo/_DOC_PERFORMANCE.txt
+painel_projeto.py
+
+_PerformanceThread — segue o mesmo padrão do _ReadmeThread e _SiteThread
+_btn_performance — ícone mdi.speedometer na barra de ícones do topo, ao lado do site e antes do lixo
+Incluído em habilitar(), bloquear_botoes(), desbloquear_botoes() e atualizar_tema()
+Métodos _gerar_performance(), _ao_performance_concluido(), _ao_performance_erro()

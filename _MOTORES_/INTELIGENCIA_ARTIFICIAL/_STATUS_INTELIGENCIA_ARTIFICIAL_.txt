@@ -1,0 +1,63 @@
+_MOTORES_/INTELIGENCIA_ARTIFICIAL — STATUS
+Última atualização: 2026-12-06
+
+SITUAÇÃO GERAL
+
+- Motor opcional registrado no MotorLoader. Entrada: Ias.painel_ia.PainelIA.
+- HenTree é carregado separadamente pelo núcleo e apresenta arquivos da pasta
+  .hen do projeto.
+- Chat, provedores, perguntas, papéis, ferramentas HEN, workers e estruturas de
+  memória/grafo estão implementados no código.
+- As configurações gerais da IA são globais (AppData/QSettings); histórico,
+  memória e índices são associados ao projeto em .hen.
+- Configurações da IA podem ser hospedadas numa aba reutilizável do painel
+  inferior, sem abrir o diálogo de configuração como janela modal.
+
+ÁREAS IMPLEMENTADAS
+
+- Chat com streaming, histórico visual, anexos, perguntas rápidas e suporte a
+  saída formatada/código.
+- Provedores externos compatíveis com OpenAI e integração com Ollama.
+- Papéis configuráveis para principal, hen, planejador, crítico, núcleo,
+  documentador e exportar.
+- Workers auxiliares de planejamento e crítica e handlers para protocolos
+  textuais de ferramentas.
+- Leitura de projeto e contexto AST; scanner Python e análise heurística JS/TS.
+- Ferramentas de leitura/criação/edição/remoção/listagem e execução HEN.
+- Memória por projeto, armazenamento SQLite opcional, fluxo LangGraph e busca
+  vetorial FAISS opcional.
+- Painel HenTree para navegar nos dados .hen.
+- Entrada de voz/transcrição opcional conforme dependências disponíveis.
+
+PONTOS DE ATENÇÃO OBSERVADOS NA LEITURA ESTÁTICA
+
+1. Duplicação: existem pacotes hen_interrogacao e hein_interrogacao com
+   responsabilidades paralelas; o import principal observado usa
+   hen_interrogacao. ias_hen.py e ias_hein.py também se sobrepõem.
+2. Fluxo de grafo: a decisão condicional pode retornar hen_no, enquanto o
+   mapeamento observado encaminha hen_no para END. O nó não parece alcançável
+   de modo coerente pelas arestas atuais.
+3. Consolidação: tokens_estimados é inicializado como zero no caminho
+   examinado; não foi encontrada atualização anterior à checagem do limite
+   nesse fluxo.
+4. Índice vetorial: o indexador usa arquivos Python; alterações em outros
+   formatos podem não invalidar/reconstruir o índice.
+5. Sandbox: HEN-EXEC aplica validações de AST/interceptação, não isolamento
+   completo em nível de sistema operacional.
+6. Segredos: as chaves de provedor são guardadas na configuração local; não foi
+   localizada cifragem neste motor.
+7. Documentação: regras.md descreve SqliteSaver.from_conn_string(), mas o
+   checkpointer lido usa sqlite3 diretamente. Confirmar e atualizar quando
+   houver mudança de implementação.
+8. Testes: não foram encontrados testes automatizados dentro do diretório do
+   motor.
+
+VALIDAÇÃO
+
+- Foram examinados 50 arquivos .py e 6 arquivos .md do motor.
+- __pycache__ e .pyc foram excluídos da leitura por serem caches compilados.
+- Não foi executada a interface, integração com provedores, Ollama, LangGraph,
+  FAISS, áudio ou transcrição.
+- Não foram instaladas dependências nem executados testes. As observações de
+  fluxo acima são estáticas e devem ser confirmadas com testes direcionados.
+

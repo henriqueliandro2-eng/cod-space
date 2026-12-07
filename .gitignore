@@ -1,0 +1,30 @@
+# Ignorar Arquivos      ou     Arquivos.json
+# Ignorar Pasta         ou     Pasta/
+# Ignorar somente na raiz do projeto '/' antes do nome= /FFmpeg/
+# Ignorar em qualquer lugar do projeto = FFmpeg/
+# Ignora arquivos com determinada extensão em qualquer lugar *.pyc ou *.log
+*.py[cod] significa ignorar arquivos Python compilados.
+#------------ COLOCADO AUTOMATICO
+__pycache__/
+.env/
+.venv/
+.hein/
+.hen/
+.zed/
+*.py[cod]
+*.bak
+*.db
+*.db-shm
+*.db-wal
+
+#------------ PASTAS
+FFMPEG/
+teste/
+.hen/executavel/
+dist/
+tests/
+
+#------------ ARQUIVOS
+Rasc.py
+Rascunho.py
+xxx___RedesSociais.txt

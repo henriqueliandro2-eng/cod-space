@@ -1,0 +1,161 @@
+# 📁 _MOTORES_/SAC/_HISTORICO_STATUS_SAC_ANTES_RENOMEACAO.txt
+# Registro histórico de status anterior à adoção do nome SAC
+#
+# Referências a Núcleo, hen e caminhos antigos abaixo são históricas;
+# consulte _STATUS_SAC_.txt para o estado atual.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  hen IDE — Módulo _NUCLEO_
+  Última atualização: 2026-07-20 (Sessão 41 — reorganização .hen/nucleo/)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+
+IMPLEMENTADO  ✅
+────────────────
+• nucleo_projeto.py — NucleoProjeto(QObject): orquestrador principal
+  Signal alerta_usuario(str, int); instancia GerenciadorIndice,
+  GerenciadorDiagnostico, GerenciadorConhecimento
+
+• nucleo_indice.py — GerenciadorIndice: índice AST incremental por arquivo
+• nucleo_diagnostico.py — GerenciadorDiagnostico: alertas via AST puro (sem IA)
+
+• nucleo_conhecimento.py — GerenciadorConhecimento: gerencia .hen/nucleo/
+  Duas propriedades públicas:
+    pasta_nucleo → .hen/nucleo/         (arquivos visíveis ao usuário)
+    pasta_dados  → .hen/nucleo/_dados_/ (arquivos internos da IDE)
+  _garantir_pasta_nucleo(): cria ambas as pastas + chama _sincronizar_changelog()
+  _sincronizar_changelog(): appenda entradas novas do CHANGELOG.md ao historico.md
+    acumulativo — nunca apaga histórico mesmo que CHANGELOG seja deletado
+
+• nucleo_ia.py — chamar_ia(): Ollama → OpenRouter → fallback estrutural
+  obter_prompt(secao, chave): lê nucleo_prompts.json com cache 60s (IMP-A)
+  _carregar_prompts(): cria nucleo_prompts.json padrão em PASTA_APPDATA se não existir
+
+• nucleo_documentador.py — DocumentarThread(QThread): gera documentação do projeto
+  Por subpasta: _DOC_<pasta>.txt e _STATUS_<pasta>.txt dentro de cada subpasta
+  Para a raiz (pasta_rel=="raiz"):
+    _DOC_<nome_projeto>.txt   → em .hen/nucleo/ (não _DOC_raiz.txt na raiz)
+    _RESUMO_<nome_projeto>.txt → em .hen/nucleo/ (não _STATUS_raiz.txt na raiz)
+  + PROJETO.md em .hen/nucleo/ (inalterado)
+  Lê indice.json e modulos.json de conhecimento.pasta_dados (IMP-Sessão41)
+  _montar_doc_pasta(): 8 seções (IMP-B)
+  _gerar_status_pasta() + _salvar_status() com guard de edição manual (IMP-C)
+  gerar_readme_github() + gerar_estrutura_site() via IA (IMP-E/F)
+
+• nucleo_gerador_docstrings.py — GerarDocstringsThread(QThread): docstrings Google via IA
+  _montar_prompt() usa obter_prompt("docstring", chave) (IMP-A)
+
+• formatar_codigo.py — formatador de código .py (892 linhas)
+  Configurável via nucleo.json / gerenciador_nucleo
+  Output do usuário via log_print (vai ao painel Saída, não print)
+
+• nucleo_aba_instrucoes.py — AbaInstrucoes: caminhos atualizados para .hen/nucleo/_dados_/
+
+• painel_nucleo_terminal.py — PainelNucleoTerminal: aba terminal com 5 sub-abas
+  (Grafo | Árvore | Alertas | Documentos | Instruções)
+  Lê grafo.json, arquitetura.md, alertas.md de pasta_nucleo/_dados_/ (Sessão 41)
+
+• painel_projeto.py — PainelProjeto (aba esquerda inferior)
+  Barra de ícones (topo): Notas | README GitHub | Estrutura do Site | Limpar temp | Ajuda
+  Botões principais: Analisar | Formatar | Docstrings | Documentar | Ver no Terminal
+  desbloquear_botoes() restaura tooltip descritivo nos ícones do topo
+  _ReadmeThread e _SiteThread leem indice.json/modulos.json de pasta_dados
+  README.md gerado na raiz do projeto (sobe com git push)
+
+
+EM DESENVOLVIMENTO  ⏳
+───────────────────────
+• (nenhum item em andamento ativo)
+
+
+PENDENTE  🔲
+─────────────
+1. Tematizar CSS hardcoded em painel_nucleo_terminal.py
+   (#0a0a0a, #888888 fixos — não leem thema.json)
+2. Hook no git_ui.py antes do push (gerar_para_commit) — não implementado
+3. Integração mais profunda do GerenciadorIndice com o IndexadorProjeto do _EDITOR_
+   (evitar duas varreduras AST paralelas)
+4. nucleo_exportar.py (geração de pasta NUCLEO/ pública) — planejado mas não criado
+   (funcionalidade parcialmente coberta por nucleo_documentador.py)
+5. nucleo_gerador_docstrings.py: _ia_configurada() usa carregar_config() legado
+   em vez de provedor_para_papel() — funcional mas inconsistente, refatorar futuramente
+6. Aba Documentos do PainelNucleoTerminal: exibe só *.md — não mostra
+   _DOC_<nome>.txt e _RESUMO_<nome>.txt (*.txt gerados na Sessão 41)
+   Pendente: atualizar glob para incluir *.txt gerados pelo Núcleo
+
+
+PROBLEMAS CONHECIDOS  ⚠️
+──────────────────────────
+• painel_nucleo_terminal.py usa CSS hardcoded — não segue tema da IDE
+• nucleo_grafico.py e nucleo_exportar.py referenciados em docs antigos
+  mas NÃO existem no código — funcionalidades foram absorvidas por outros arquivos
+• _DOC_raiz.txt e _STATUS_raiz.txt de sessões anteriores podem ainda existir
+  na raiz de projetos do usuário — não são apagados automaticamente (são arquivos
+  do usuário — a IDE não deleta arquivos que não gerou nesta sessão)
+• README.md gerado por gerar_readme() em nucleo_conhecimento.py continua sendo
+  gerado automaticamente pelo "Analisar projeto" — não é lido por ninguém;
+  candidato a remoção futura (decidido em sessão: não move, não renomeia por ora)
+
+
+REGRAS CRÍTICAS DESTE MÓDULO
+─────────────────────────────
+• Todo processamento pesado em QThread — NUNCA na thread principal
+• IA nunca chamada automaticamente a cada salvamento
+• decisoes.md e NOTAS.txt = somente leitura para o Núcleo (nunca sobrescrever)
+• historico.md = SEMPRE acumulativo (nunca sobrescrever, apenas append)
+• Arquivos internos (JSON + .md gerados) → _dados_/ ; arquivos do usuário → raiz de nucleo/
+• Extensões de arquivo e listas de exclusão vão em nucleo.json — NUNCA hardcoded nos scripts
+
+
+--- 2026-06-29 ---
+✅ STATUS REESCRITO: o status anterior dizia "nenhum — módulo ainda não criado"
+   mas o módulo tem 12 arquivos Python completamente implementados.
+   Corrigido para refletir a realidade do código.
+   nucleo_grafico.py e nucleo_exportar.py removidos: não existem no código.
+
+--- 2026-07-02 Sessão 15: Bugs do .exe + Sistema log_print ---
+✅ formatar_codigo.py: 24 print() substituídos por log_print.info/ok (output → painel Saída)
+✅ painel_projeto.py: 14 chamadas log_print wired; progresso de IA via .progresso.connect(log_print.info)
+
+--- 2026-07-17 Sessão 28: IMP-A a IMP-F — Upgrades do _NUCLEO_ ---
+✅ nucleo_ia.py: obter_prompt() + _carregar_prompts() + cache 60s + nucleo_prompts.json (IMP-A)
+✅ nucleo_documentador.py: _montar_doc_pasta() 8 seções + _gerar_status_pasta() + guard
+   + gerar_readme_github() + gerar_estrutura_site() (IMP-B/C)
+✅ nucleo_gerador_docstrings.py: _montar_prompt() usa obter_prompt() (IMP-A)
+✅ painel_projeto.py: _ReadmeThread + _SiteThread + botões README/Site (IMP-E/F)
+
+--- 2026-07-20 Sessão 42: Prompts + UI reorganização ---
+✅ nucleo_documentador.py: gerar_estrutura_site() — guard isinstance(d, dict) adicionado
+   (mesma causa do crash README: __total_linhas__ int em modulos.json)
+✅ nucleo_ia.py: prompts readme_github e doc_site reescritos
+   readme_github: 'Projeto Python' → 'Projeto'; REGRAS OBRIGATÓRIAS anti-alucinação;
+     trata 'não detectadas' sem expor string crua; exemplos só com arquivos reais
+   doc_site: formato explícito linha-a-linha; anti-alucinação; max_tokens 1000 → 1200
+✅ nucleo_documentador.py: system_prompt adicionado em gerar_readme_github() e gerar_estrutura_site()
+✅ painel_projeto.py: _btn_readme + _btn_site + _btn_limpar_temp movidos para barra de ícones
+   desbloquear_botoes() restaura tooltip descritivo (único label visível nos ícones)
+
+--- 2026-07-20 Sessão 42: Fix gerar_readme_github ---
+✅ nucleo_documentador.py: gerar_readme_github() — guard isinstance(d, dict) em modulos.items()
+   e isinstance(dados, dict) em indice.values() — corrige crash 'int' object has no attribute 'get'
+   causado por __total_linhas__ (int) no modulos.json (adicionado no FIX-2 da Sessão 39)
+✅ nucleo_documentador.py: destino do README corrigido — de .hen/nucleo/README_GITHUB.md
+   para <raiz_projeto>/README.md (sobe com git push automaticamente)
+✅ painel_projeto.py: mensagens de confirmação atualizadas para novo destino
+
+--- 2026-07-20 Sessão 41: Reorganização .hen/nucleo/ ---
+✅ nucleo_conhecimento.py: nova propriedade pasta_dados → .hen/nucleo/_dados_/
+   definir_projeto() inicializa _pasta_dados junto com _pasta_nucleo
+   _garantir_pasta_nucleo() cria _dados_/ automaticamente
+   _salvar_json(), ler_estado(), registrar_historico(), salvar_alertas(),
+   gerar_arquitetura_md(), para_system_prompt() → todos redirecionados para _pasta_dados
+✅ nucleo_conhecimento.py: _sincronizar_changelog() — sync acumulativo CHANGELOG → historico.md
+   Chamado por _garantir_pasta_nucleo() (dispara no botão Analisar projeto)
+✅ nucleo_documentador.py: raiz do projeto → _DOC_<nome>.txt e _RESUMO_<nome>.txt
+   salvos em .hen/nucleo/ (não mais _DOC_raiz.txt e _STATUS_raiz.txt na raiz)
+   Lê indice.json e modulos.json de conhecimento.pasta_dados
+✅ painel_nucleo_terminal.py: grafo, arquitetura, alertas lidos de _dados_/
+✅ painel_projeto.py: _DIARIO.txt → NOTAS.txt; leitura de JSONs via pasta_dados
+✅ nucleo_documentador.py: pasta_nucleo_interno → conhecimento.pasta_dados
+✅ nucleo_aba_instrucoes.py: textos atualizados com novos caminhos _dados_/
+✅ _UTILITARIOS_/_ajuda_/conteudos/nucleo.py: _DIARIO.txt → NOTAS.txt

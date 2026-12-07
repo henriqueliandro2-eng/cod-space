@@ -1,0 +1,87 @@
+# TRADUTOR 2 — auditoria e contrato
+
+Atualizado em 2026-12-01.
+
+## Fonte oficial e compatibilidade
+
+`_MOTORES_/TRADUTOR/` é a implementação oficial e a única fonte das tabelas
+das cinco camadas. Os arquivos `camada0_pre.py` a `camada4_pos.py` e
+`_testes.py` existem fisicamente neste pacote.
+
+`COMPARTILHADO_/TRADUZIR/` é uma ponte de compatibilidade. Suas fachadas e
+módulos de dados reexportam o motor e os objetos oficiais; não mantêm uma
+segunda cópia de frases, regex ou palavras. Código novo deve importar o motor
+oficial.
+
+## Ordem de tradução
+
+O motor preserva a ordem contratual:
+
+`C0a normalização → C2 regex → C1 frases → C0b proteção → C3 palavras → C4 pós-processamento`
+
+O cache tem limite de 512 resultados. `traduzir(texto, contexto=None)` é
+determinístico e offline. Quando `traducao_ativa` é falso, devolve o texto
+original convertido para `str`.
+
+## Proteção do `_Cofre`
+
+Antes da camada C3, o Cofre guarda conteúdo técnico em tokens e o restaura
+depois do pós-processamento:
+
+- Flags longas de CLI e, nos contextos CLI, opções curtas.
+- Referências `HEAD`, `FETCH_HEAD`, `MERGE_HEAD`, `ORIG_HEAD` e referências
+  remotas como `origin/main` e `origin/master`.
+- SHA hexadecimal com 7 a 40 caracteres.
+- URLs HTTP(S) e SSH (`git@...`).
+- Aspas, caminhos, linhas de código, nomes de erros, pacotes e versões.
+
+Em contexto Git, `main` permanece como nome de branch; não há tradução
+`main` → `principal` na camada C3.
+
+## Expansões verificadas
+
+### Git
+
+- Rejeições `non-fast-forward` e `stale info`.
+- Avisos de ponta local atrás da remota.
+- `MERGE_HEAD exists` e encerramento por merge incompleto.
+- Progresso `Enumerating objects`, `Counting objects`,
+  `Compressing objects` e `Writing objects`.
+- Contagens, refs, branches, hashes e identificadores técnicos permanecem
+  disponíveis na saída.
+
+### PyInstaller
+
+- Conclusão de `Building EXE` e `Building COLLECT`.
+- Aviso de `Hidden import ... not found`.
+- Nomes dos arquivos `.toc` e módulos capturados permanecem preservados.
+
+### AMBIENTE_python
+
+O migrador `_MOTORES_/AMBIENTE_python/hen_migrador_venv.py` envia progresso,
+saída do pip e resultado pelo adaptador
+`_MOTORES_.AMBIENTE_python.traducao_saida.traduzir_saida_ambiente`.
+Com `traducao_ativa=True`, as mensagens catalogadas são traduzidas; com
+`False`, o conteúdo original é emitido. A integração continua local e não
+introduz chamadas de rede.
+
+## Seletor e testes
+
+O carregador registra `TRADUTOR` como motor opcional com o nome visual
+“Tradução offline”. O seletor do boot constrói sua lista a partir do catálogo,
+e os perfis padrão incluem o motor conforme a configuração documentada no
+`_DOC_PROJETO.txt`.
+
+Comandos de verificação:
+
+```text
+python -m _MOTORES_.TRADUTOR._testes
+python -m COMPARTILHADO_.TRADUZIR._testes
+python -m compileall -q _NUCLEO_ _MOTORES_ COMPARTILHADO_ CONFIGURA_ LOG_ tests
+python -m unittest discover -s tests -v
+```
+
+Os testes cobrem a identidade das pontes históricas, a proteção do Cofre, as
+mensagens Git/PyInstaller e a saída do AMBIENTE_python nos estados ligado e
+desligado. A abertura visual da janela e a migração real de venv ainda exigem
+validação em desktop com PySide6.

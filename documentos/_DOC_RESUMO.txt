@@ -1,0 +1,158 @@
+# hen-basic/nucleo/_DOC_RESUMO.txt
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  hen IDE — RESUMO DE ESTADO
+  Última atualização: 2026-11-30 (tradutor oficial e integração desktop)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+ÚLTIMA SESSÃO — 2026-11-30 (tradutor offline oficial)
+────────────────────────────────────────────────────
+• O motor oficial está em `_MOTORES_/TRADUTOR/`; os imports antigos continuam
+  disponíveis em `COMPARTILHADO_/TRADUZIR/`. Os perfis padrão ativam TRADUTOR.
+• A preferência `traducao_ativa` é persistida no `configurar.json`; a barra de
+  status alterna PT-BR/EN e atualiza os componentes registrados sem reinício.
+• GITS, build/release, terminais e mensagens de editor usam a API oficial.
+  Avisos Qt e crashes mantêm o texto técnico original e acrescentam tradução.
+• A restauração de `configurar.json` usa `CONFIGURA_/defaults/configurar.json`.
+  Contagens e lacunas por motor estão em `RESPOSTA_GEMINI.txt`.
+• Os testes desta sessão e a compilação estão registrados no relatório. O
+  ambiente não tem PySide6, portanto a interface nativa não foi aberta.
+
+ÚLTIMA SESSÃO — 2026-11-30 (blindagem do executável sem console)
+─────────────────────────────────────────────────────────────────
+• `main.py` substitui streams ausentes antes dos imports da IDE; o faulthandler
+  só recebe um arquivo válido. O helper central também define stdin/stdout/stderr
+  explícitos para processos internos e aplica `SW_HIDE`/`CREATE_NO_WINDOW` no
+  Windows. Aberturas intencionais do Explorer e navegador usam APIs próprias.
+• O PTY trata erros de handles Winpty em leitura, escrita, interrupção,
+  redimensionamento e encerramento; falha de inicialização mantém fallback para
+  `QProcess`.
+• `ThreadIndexacao` verifica interrupção durante a varredura e espera até 1500 ms
+  sem `terminate()`. A MainWindow permanece aberta se a thread não terminar.
+• O template PySide6 resolve `_MEIPASS` e a pasta do executável. A presença do
+  diretório `_template_pyside6` no bundle não foi confirmada porque ele não existe
+  neste checkout.
+• `compileall` passou; a suíte completa executou 429 testes sem falhas e ignorou
+  55. PySide6 não está instalado e a validação nativa do executável Windows segue
+  pendente. O relatório detalhado está em `RESPOSTA_GEMINI.txt`.
+
+ÚLTIMA SESSÃO — 2026-11-24 (FILE_TREE permanente no núcleo)
+───────────────────────────────────────────────────────────
+• A implementação de FILE_TREE fica em `_NUCLEO_/FILE_TREE/` e é carregada em
+  todos os perfis; `_MOTORES_/FILE_TREE` conserva o import público como shim.
+• MotorLoader e o picker apresentam onze motores opcionais. Perfis, QSettings e
+  `--motores-ativos` antigos que contenham `FILE_TREE` ignoram essa chave.
+• GITS não depende mais de FILE_TREE. A árvore usa FileTreeHost e os serviços
+  Git continuam opcionais.
+• O teste visual da MainWindow requer PySide6; este ambiente não tem PySide6.
+
+ÚLTIMA SESSÃO — 2026-11-20 (motor de inteligência artificial)
+──────────────────────────────────────────────────────────────
+• Concluída a integração do motor INTELIGENCIA_ARTIFICIAL como motor opcional,
+  sem dependências obrigatórias de outros motores.
+• Adicionados os perfis `ia_only` e `editor_ia`; `normal` e `full` incluem IA.
+• HenTree usa a composição de abas do núcleo e funciona sem GITS. A barra
+  lateral direita preserva os controles da janela e expõe ações de IA somente
+  quando o motor está habilitado.
+• Capacidades de editor, Git, terminais, ambiente Python e venv compartilhada
+  são solicitadas ao IntelligenceHost e retornam indisponibilidade explícita
+  quando o motor correspondente não está ativo.
+
+ÚLTIMA SESSÃO — 2026-11-19 (perfis e isolamento dos motores)
+─────────────────────────────────────────────────────────────
+• Adicionado MotorLoader com catálogo, perfis `normal` e `file_tree_only`,
+  precedência CLI/ambiente/JSON, dependências e estados de erro explícitos.
+• MainWindow agora carrega editores, buscas, Git, ambiente Python e terminais sob
+  demanda; a FILE_TREE recebe callbacks via FileTreeHost e desativa `git status`
+  e `git add` quando GITS está desligado.
+• Adicionados placeholders de editor e terminal; corrigido o pacote
+  `_VENV_HEN_` e o nome exportado do painel.
+• Testes unitários do carregador: 7 aprovados. Os 2 testes de MainWindow foram
+  ignorados porque PySide6 não está instalado neste ambiente; validação gráfica
+  no Windows continua pendente.
+
+ÚLTIMA SESSÃO — 2026-10-25 (teste Windows e limpeza da sonda)
+──────────────────────────────────────────────────────────────────────
+• Teste Windows reportado às 23:26 confirmou nome correto do sticky e ausência
+  de colapso para 4 px. O pico da seleção caiu de 190–280 ms para 24 ms;
+  `edit_generation` permaneceu em 3→3.
+• A cadência do arrasto continua aberta em 15–21 passos/s (antes 10–12).
+  Custos residuais reportados: CodeLens ~10 ms/paint, números de linha ~7,8 ms,
+  linha do cursor ~9–10 ms/chamada e filtro global de autocomplete ~4.200
+  chamadas/arrasto (~7% do tempo).
+• A causa confirmada da antiga janela “python” foi QLabel sem pai junto de
+  `setParent(None)`; os labels são criados como filhos (`QLabel(self)`) e não
+  devem ser desanexados.
+• Sticky novo, cursor coalescido, cache CodeLens e seleção em lotes ficam ligados
+  por constantes `True` em `CONFIGURA_/recursos_editor.py`.
+• O arquivo da sonda temporária de janela foi retirado da árvore da IDE e
+  preservado fora do projeto em `../archive/hen-basic-ide/`.
+  `diagnostico_workers.py` permaneceu intacto; edit_generation/estado dos workers
+  e o log sob `logs.arquivos_ativos` foram preservados.
+• O console do executável ainda pisca; `git describe` foi corrigido em
+  `versionamento.py`, outras rotas ainda precisam de auditoria e a causa não
+  está confirmada.
+
+ÚLTIMA SESSÃO — 2026-10-19 (aba de build de executáveis)
+──────────────────────────────────────────────────────────────────────
+• Aba Executável foi ligada ao painel inferior e ao Explorer do terminal central.
+• O build local usa a .venv do projeto; o release gera workflow e build autônomo
+  dentro do projeto e publica pela sessão Git da IDE.
+• A autenticação remota continua no credential helper temporário; tags existentes
+  são recusadas, sem sobrescrita forçada.
+
+ESTADO POR MÓDULO
+─────────────────
+_NUCLEO_.APP/Boas_Vindas/   ✅ picker boot/dialog, criação, clone, workers e GitHub documentados
+                     ⏳ validação final do comportamento no Windows
+                     ⚠️ relato de 0x8001010d ainda em investigação
+_NUCLEO_/FILE_TREE/      ✅ árvore permanente e callbacks via FileTreeHost
+_NUCLEO_/APP/Main_window/ ✅ perfis de boot e composição dos motores opcionais
+                          ⏳ MainWindow ainda não foi executada neste ambiente sem PySide6
+_MOTORES_/EDITORES/       ✅ carregamento sob demanda; indexador com interrupção cooperativa
+_MOTORES_/GITS/           ✅ sem dependência de FILE_TREE; Git continua opcional
+                          ⏳ validação funcional com conta GitHub real no Windows
+_MOTORES_/EXECUTAVEL/     ✅ dependência de TERMINAIS e subprocessos sem console
+                           ⏳ teste ponta a ponta em Windows/GitHub e pacote congelado
+_MOTORES_/TERMINAIS/      ✅ carregamento sob demanda, fallback QProcess e Winpty defensivo
+_MOTORES_/BUSCAS/         ✅ carregamento sob demanda; opcional conforme perfil
+_MOTORES_/_VENV_HEn_/    ✅ import e símbolo exportado corrigidos
+_MOTORES_/INTELIGENCIA_ARTIFICIAL/ ✅ perfil, host, HenTree e abas inferiores integrados
+COMPARTILHADO_/       ✅ helper central define streams e flags sem console
+main.py              ✅ roteamento por --projeto e bootstrap de streams seguros
+
+PENDÊNCIAS GLOBAIS
+──────────────────
+• Investigar a ocorrência de 0x8001010d no boot após o carregamento do tema.
+• Validar em Windows o encerramento do processo do picker e a ausência de janelas
+  ou ícones residuais.
+• Validar no Windows a IDE iniciada sem console aberto, incluindo autocomplete,
+  criação de projeto, Git e debug; confirmar também os handles do PTY/Winpty.
+• Executar os testes reais da MainWindow em ambiente com PySide6 nos perfis
+  `normal` e `file_tree_only`; confirmar o encerramento das QThreads no desktop.
+• Confirmar no build PyInstaller a inclusão e resolução de `_template_pyside6`.
+• Validar em Windows o clone e as operações Git autenticadas com repositórios
+  públicos e privados.
+• Acompanhar a cadência do arrasto e os custos residuais de renderização/eventos
+  descritos no log de performance, sem reativar a sonda removida.
+
+--- Sessão [INFORMAÇÃO NÃO CONFIRMADA] (2026-08-07): integração GitHub na tela inicial ---
+• Documentada a área GitHub da coluna central da tela de boas-vindas.
+• Reutilizado o Device Flow existente e a fonte única config_github().
+• Documentado o clone compartilhado e seguro, sem token persistido na URL do remoto.
+
+--- Sessão [INFORMAÇÃO NÃO CONFIRMADA] (2026-08-07): arquitetura multi-processo ---
+• Documentado o roteamento de main.py entre JanelaPicker e MainWindow.
+• Documentado o lançador único de processos.
+• Documentado o ciclo de vida e as regras de threading de Boas_Vindas.
+
+--- Sessão [INFORMAÇÃO NÃO CONFIRMADA] (2026-08-11): centralização inicial de subprocessos ---
+• Foi criada a função `opcoes_processo_sem_console()` para unificar as flags de
+  criação sem console. A revisão de 2026-11-30 ampliou a política para streams
+  explícitos e auditou os consumidores; a confirmação real no Windows continua
+  pendente e o erro 0x8001010d permanece em investigação.
+
+REGRAS DE ATUALIZAÇÃO
+─────────────────────
+• Atualizar somente os módulos tocados na sessão.
+• Não repetir arquitetura detalhada, que pertence ao _DOC_PROJETO.
+• Manter apenas as três sessões mais recentes no rodapé.

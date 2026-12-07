@@ -1,0 +1,81 @@
+## Parecer técnico — PowerShell WinPTY em `--windowed`
+
+Análise dos dois módulos citados e das evidências informadas; nenhum código foi
+alterado nesta etapa.
+
+### 1. Por que `spawn` retorna, mas o PowerShell fica mudo
+
+- `PtyProcess.spawn()` retornar significa que a inicialização do objeto/agente
+  WinPTY não lançou erro síncrono; o código então define o modo como `winpty`
+  sem confirmar que `powershell.exe` está pronto ou que algum byte chegou.
+  Enquanto `read()` não retorna dados e `isalive()` continua verdadeiro, a
+  thread apenas espera e tenta de novo. O watchdog detecta a ausência de
+  `HEN_SETUP_OK`, não verifica a saúde do processo filho.
+- A ausência de banner é esperada: a chamada usa `-NoLogo`. O sinal de falha é
+  não receber a sentinela, que é enviada cerca de 400 ms depois do `spawn`.
+- `powershell.exe` é passado pelo nome simples, e o ambiente do terminal
+  substitui `PATH` por uma versão limpa. O WinPTY pode criar seu agente e ainda
+  assim não iniciar o shell corretamente se a resolução do executável, o
+  ambiente, o agente nativo ou o canal de saída falhar depois da criação.
+- O aviso `hidden import 'pywinpty' not found` não prova que `import winpty`
+  falhou: `pywinpty` é o nome da distribuição, enquanto o código importa o
+  módulo `winpty`. Pode ser um hidden import configurado com o nome errado.
+  Ainda assim, o aviso não garante que o pacote completo, DLLs e executável
+  agente estejam no bundle; esses itens e a arquitetura precisam ser
+  conferidos no `.exe` extraído.
+
+### 2. Opção recomendada
+
+**Começar pela opção C: verificar o bundle e a criação do processo filho.**
+Registrar no `.exe` congelado o caminho absoluto e existência do PowerShell,
+`cwd`, `PATH`/`SystemRoot`, PID e `isalive()` do WinPTY, além de erros de leitura.
+Conferir que o PyInstaller incluiu o módulo `winpty`, suas dependências nativas
+e o agente WinPTY correspondente à arquitetura; se necessário, coletar os
+binários/dados do módulo `winpty` pelo nome de importação correto. O código
+atual acrescenta alguns diretórios comuns, mas não confirma que incluiu o
+diretório real do agente no pacote usado no build.
+
+**Não recomendo a opção A como correção inicial.** O WinPTY cria o console
+pseudo-terminal do filho; alocar um console no processo GUI pai não corrige
+DLLs/agente ausentes nem uma resolução incorreta de `powershell.exe`. `AllocConsole`
+também pode causar flash de janela e alterar os handles de console do processo.
+
+**A opção B pode ser uma proteção posterior, não o diagnóstico.** Silêncio por
+2,5 s pode sinalizar uma falha, mas trocar de backend exige encerrar toda a
+árvore WinPTY, impedir dois shells ativos e reiniciar o estado do terminal.
+Além disso, o QProcess não oferece TTY. O watchdog atual apenas libera a
+supressão e imprime o aviso; não faz essa troca.
+
+### 3. QProcess sem TTY
+
+O fallback atual usa `powershell.exe -NoLogo -NoExit`, stdin/stdout/stderr por
+pipes e escreve comandos terminados em newline. Isso pode atender comandos
+simples, mas não equivale a um terminal real: prompts de console, `Read-Host`,
+programas interativos e o prompt nativo não são confiáveis em pipes.
+
+Para comportamento previsível, use o caminho absoluto do PowerShell e evite
+perfis que possam bloquear a inicialização. Uma solução robusta é iniciar um
+bootstrap persistente com `-NoLogo -NoProfile -NonInteractive -EncodedCommand`
+(script codificado em UTF-16LE), que leia comandos enquadrados de stdin,
+execute cada um, escreva um marcador de conclusão e devolva o diretório atual.
+O widget renderiza seu próprio prompt após cada marcador. `-NonInteractive`
+faz operações que pedem confirmação falharem em vez de aguardar entrada que
+não pode ser fornecida; comandos que precisam de TTY ficam explicitamente fora
+do suporte desse modo. Preserve `SystemRoot`/`WINDIR` e caminhos do Windows no
+ambiente, conecte os sinais de leitura do QProcess antes de iniciá-lo e feche
+stdin apenas ao encerrar o terminal. O loop do bootstrap mantém o processo vivo,
+portanto não depende de `-NoExit` nem do prompt automático do PowerShell.
+
+## Implementação — diagnóstico WinPTY e prompt sem TTY
+
+- O backend frozen agora busca `winpty-agent.exe`/`winpty.dll` sob `_MEIPASS` e
+  a pasta do executável, registra esses caminhos e mantém o caminho do agente
+  para diagnóstico.
+- O PowerShell é resolvido para caminho absoluto; `SystemRoot` e `WINDIR` são
+  preservados ou preenchidos para WinPTY e QProcess. O watchdog mostra comando,
+  existência, PID, estado, agente e motivo de fallback.
+- No QProcess, o prompt é desenhado pela interface após o setup e após cada
+  comando concluído, usando o cwd devolvido pelo shell e o estado da `.venv`.
+- Validação: `compileall` passou. O unittest executou 32 casos: 23 passaram e
+  9 foram ignorados porque PySide6 não está instalado. O `.exe` no Windows 11
+  ainda precisa de verificação prática com o novo diagnóstico.

@@ -1,0 +1,715 @@
+# 📁 _MOTORES_/Git/_DOC_GIT.txt
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+hen IDE — Módulo _MOTORES_/Git
+Última atualização: 2026-11-29
+(consolidado com o antigo PT_git_github.txt, que pode ser apagado;
+ painel reorganizado, limite de 100 MiB e limpeza segura de histórico)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+# OBJETIVO
+Integrar Git local + GitHub no painel Git do terminal central da IDE,
+sem abrir terminal externo nem o site. O usuário autentica, cria
+repositório, commita, publica, baixa, vê histórico e restaura
+versões — tudo pela interface gráfica.
+
+A IDE é destinada a usuários novatos. Git (local) e GitHub (remoto)
+são conceitos distintos e precisam aparecer separados e com nomes que
+o usuário entenda sem conhecer o jargão do Git.
+
+─────────────────────────────────────────────────────────────────
+# RESPONSABILIDADES
+─────────────────────────────────────────────────────────────────
+
+- Autenticar no GitHub via OAuth Device Flow (sem senha na IDE; incluindo
+  delete_repo para a ação explícita de apagar repositório)
+- Salvar e reutilizar token entre sessões
+- Criar, listar e apagar repositórios via API GitHub REST v3
+- Executar comandos git locais (init, add, commit, push, pull,
+  clone, log, checkout, status, rm --cached) via subprocess
+- Publicar projeto atual no GitHub (push inicial)
+- Clonar repositório remoto e abrir na IDE
+- Trocar o remoto por seleção na lista da conta ativa, sem URL manual
+- Apagar repositório remoto no GitHub com validação e confirmação explícita
+- Orientar a criação de token pessoal antes de abrir a página do GitHub;
+  verificar `repo`/`workflow` antes do Release e `delete_repo` ao apagar repo
+- Exibir histórico de commits e restaurar versões
+- Listar bloqueios atuais e em commits pendentes, com ações para desrastrear,
+  purgar a pendência local e alterar regras do Ignore Global
+- Exibir log das operações git em terminal interno colorido
+- Limpar do índice Git arquivos rastreados que entraram no .gitignore
+- Disparar modo staging visual na FileTree ao abrir terminal Git
+- [IMPLEMENTADO] Bloquear o envio de caminhos ignorados ou arquivos acima de
+  100 MiB e oferecer a limpeza local do histórico preso na aba Enviar.
+- [PLANEJADO] Classificação geral de bancos, venvs e outros artefatos para
+  oferecer orientações antes de salvar; o limite atual apenas alerta no commit.
+- "Salvar no Git" classifica falhas locais comuns e mostra uma ação contextual
+  no terminal. Só remove index.lock antigo após verificar processos e pedir
+  confirmação; nunca apaga outras travas.
+- Também oferece orientação para identidade ausente, pasta não confiável,
+  conflitos, hooks, filtros/Git LFS, submódulos incompletos, caminhos longos,
+  permissões, falta de espaço, timeout, caminhos inválidos e arquivos ignorados.
+- Corrupção, configuração inválida e erros sem reparo seguro mostram detalhes
+  copiáveis; não são sobrescritos, ignorados ou forçados automaticamente.
+  O tratamento não cobre push/pull nem promete consertar erros desconhecidos.
+  (detalhes em PROXIMAS_IMPLEMENTACOES.txt, IMP-16)
+
+─────────────────────────────────────────────────────────────────
+# ARQUIVOS
+─────────────────────────────────────────────────────────────────
+
+  __init__.py              exporta PainelGitHub
+
+  git_ui.py                Orquestrador. Ponto de entrada do painel.
+                           Controla navegação entre as 3 telas.
+                           Sinais: projeto_baixado(str),
+                           criar_projeto_solicitado()
+
+  a__git_ui_entrar.py      TELA 1 — Login / autenticação.
+                           GitUIEntrar. Se já logado → vai para
+                           GitUIConta. _PainelDeviceFlow exibe o
+                           código e atualiza quando autorizado.
+
+  b__git_ui_conta.py       TELA 2 — Conta e repositórios.
+                           GitUIConta. _DialogPublicar: formulário
+                            com nome, descrição e visibilidade antes
+                            de criar repositório. Nome/descrição são sugeridos
+                            pelos metadados locais; projetos antigos usam o
+                            primeiro parágrafo do README como sugestão.
+                           Quando há um projeto aberto, oferece
+                           "Abrir projeto atual (<nome>)" para retornar ao
+                           painel Git desse projeto.
+
+  c__git_ui_projeto.py     TELA 3 — Projeto aberto.
+                           GitUIProjeto. Commit, push, pull, histórico.
+                           _JanelaHistorico: lista commits com botão
+                           "Restaurar" em cada item.
+
+                           Cabeçalho do painel esquerdo ("pequenininho"):
+                           _lbl_usuario (conta logada) e
+                           _lbl_estado_conexao (conectado / sem GitHub).
+                           _atualizar_estado_remoto() atualiza os dois,
+                           a visibilidade do botão "Reconectar" e o estado
+                           do botão de enviar. É chamado em abrir_projeto().
+
+                           montar_painel_terminal(): monta a aba Git do
+                           terminal central em dois blocos lado a lado
+                           (ver "DESIGN DE UX"). base.py deve chamar esse
+                           método em vez de montar o layout manualmente.
+
+                           Abas do terminal Git:
+                           • _PainelStatus — lista arquivos modificados
+                             em árvore por pasta. Botão "⊘ _arquivos"
+                             filtra _* e __pycache__. Botões ⊞/⊟
+                             expandem/recolhem todos. Menu de contexto
+                             via botão direito (preparar, descartar,
+                             remover da fila). Botão "Preparar tudo" /
+                             "Remover tudo". Botão "🧹 Limpar .gitignore"
+                             com tooltip — remove do índice Git arquivos
+                             rastreados que agora estão no .gitignore
+                             (git rm --cached, sem apagar do disco).
+                           • _PainelDiferencas — lista redimensionável
+                             via QSplitter + barra de busca no diff
+                             com destaque amarelo.
+                           • _PainelRamificacoes — separação visual
+                             LOCAL / REMOTO. Remotas recolhidas por
+                             padrão e não acionam checkout direto.
+                           • _PainelGuardados — guarda/recupera stash.
+                           • _PainelHistoricoArquivo — histórico do
+                             arquivo aberto no editor. Viewer readonly
+                             com numeração de linha embutida e barra
+                             de busca com destaque de ocorrências.
+                             Atualiza ao trocar de aba no editor.
+                            • "Salvar" reúne criação e histórico de versões:
+                              mostra hash, data/hora local (DD/MM/AAAA HH:MM),
+                              tamanho, Restaurar, Apagar versão (com auto-stash)
+                              e "Apagar Git local (resetar)", sem separar o
+                              histórico em outra aba. O campo de salvar fica
+                              junto ao histórico nesta mesma página.
+                            • "Alterações" agrupa as sub-abas "Arquivos" e
+                              "Diferenças" para inspecionar antes de salvar.
+                            • "Ignore Global" reúne regras, limpeza do índice
+                              e a lista de caminhos presos; não há sub-aba
+                              separada "Bloqueados".
+                            • "Mais / Avançado" agrupa Ramificações (Branches),
+                              Rascunhos Guardados (Stash) e Histórico de Arquivo.
+                            • As sub-abas locais e do GitHub têm uma explicação
+                              curta e tooltips; os textos e cores acompanham
+                              a paleta ativa de CONFIGURA_.
+                            • GitHub → "Conta" mostra usuário e estado dos
+                              escopos reportados pelo GitHub, com acesso ao guia
+                              de troca de token e à ação de desconectar.
+                            • GitHub → "Repositório" permite conectar um remoto,
+                              criar repositório público/privado e apagar o remoto
+                              com confirmação.
+                            • GitHub → "Enviar" mostra commits pendentes e um
+                              alerta com "Limpar histórico preso e destravar
+                              envio" quando encontra caminhos ignorados ou
+                              acima de 100 MB.
+
+   git_api.py               Wrapper API REST GitHub v3.
+                            GitHubAPI. Métodos: obter_usuario(),
+                            listar_repositorios(), criar_repositorio(),
+                            obter_repositorio(), deletar_repositorio().
+
+  git_autentica.py         OAuth Device Flow.
+                           GerenciadorAuth: solicitar_device_code(),
+                           aguardar_autorizacao(). Roda em thread
+                           separada. Polling respeitando intervalo
+                           retornado pelo GitHub (padrão 5s).
+
+  git_config.py            Configurações e token.
+                           ConfiguracaoGitHub. Singleton config_github().
+                           Salvo em %APPDATA%\hen\github_config.json:
+                           access_token, username, user_id.
+
+  git_gerente.py           Comandos git locais via subprocess.
+                           GerenciadorGit. Operações: init, add, commit,
+                           remote add, push, pull, clone, log, checkout,
+                           status, rm --cached. encoding='utf-8',
+                           errors='replace' em _executar — necessário
+                           no Windows (cp1252).
+                            Operações HTTPS autenticadas usam credencial
+                            temporária por processo; o token não é colocado
+                            na URL nem no remoto persistido.
+                           limpar_cache_gitignore(pasta): usa
+                           git ls-files -c -i --exclude-standard para
+                           encontrar rastreados no .gitignore; faz
+                           git rm -r --cached --ignore-unmatch --pathspec-from-file=-
+                           com pathspecs NUL em stdin (fallback em lotes curtos
+                           para versões antigas); não apaga arquivos do disco.
+                           arquivos_bloqueados() inclui o índice e commits
+                           locais pendentes; purgar_commit_pendente() valida a
+                           base remota, executa reset --soft e desrastreia o
+                           caminho mantendo arquivos no disco.
+                            limpar_historico_bloqueado() valida caminhos
+                            pendentes, consolida na base remota local ou, sem
+                            commit remoto, reconstrói um commit raiz por índice
+                            temporário. Nenhum arquivo do projeto é removido.
+                            apagar_git_local() remove apenas a pasta .git da raiz
+                            confirmada, recusa worktrees/submódulos e verifica se
+                            não há processo Git ativo.
+                           historico() calcula o tamanho dos blobs adicionados
+                            por commit e usa data/hora local DD/MM/AAAA HH:MM.
+                           O comando usa -c com -i e foi validado em repositório
+                           Git temporário.
+
+  git_ignore_global.py    IgnoreGlobalGit. Persiste as regras em
+                           PASTA_APPDATA/git_ignore_global.txt, cria os padrões
+                           padrão e configura core.excludesFile global. Se já
+                           houver outro excludesFile, mantém sua origem e
+                           combina as regras em um arquivo gerenciado no
+                            AppData. A lista inicial é somente: dist/, build/,
+                            __pycache__/, .hein/, .hen/executavel/ e
+                            .hen/release/.
+
+  c__git_ui_projeto/
+    _paineis_git_controles.py
+                           PainelIgnoreGlobal e PainelCommitsPendentes.
+                           Controla edição automática, limpeza do índice,
+                           estimativa de tamanho, avisos e envio seletivo.
+
+  git_terminal.py          Terminal de log interno do painel.
+                           Exibe mensagens coloridas:
+                           log() branco, erro() vermelho, ok() verde.
+                           Mostra Cancelar enquanto uma operação compatível
+                           estiver em execução e destaca avisos de arquivos
+                            bloqueados/maiores que 100 MB.
+
+  git_ui_utils.py          Utilitários compartilhados de UI.
+                           _Ponte / _em_thread: executa tarefa em
+                           threading.Thread e entrega resultado via
+                           Signal(object) na thread principal. Descarta
+                           callbacks quando o widget Qt dono foi destruído,
+                           tratando RuntimeError do wrapper C++.
+
+─────────────────────────────────────────────────────────────────
+## ROTEAMENTO DO PROJETO ATIVO
+
+- `set_projeto()` registra o caminho atual fornecido pela MainWindow e leva
+  uma sessão GitHub ativa diretamente à tela do projeto.
+- Login concluído, troca de conta, push e pull bem-sucedidos restauram a tela
+  do projeto ativo sem reabrir o mesmo painel ou emitir sinal de projeto baixado.
+- Se o usuário voltar manualmente à tela de conta, o botão
+  **Abrir projeto atual (<nome>)** entra no painel Git do projeto já aberto.
+
+# DESIGN DE UX — GIT LOCAL vs GITHUB
+─────────────────────────────────────────────────────────────────
+
+Nomes dos botões (já implementados, IMP-05/06/07):
+  "Salvar no Git"       → commit local
+      tooltip: "Salva um ponto de restauração local do projeto.
+                Não envia nada para a internet."
+      botão estima em background o tamanho das alterações pendentes e exibe
+      "vX.Y.Z · N KB"; sem alterações mostra somente a próxima versão.
+  "Enviar pro GitHub"   → git push
+      tooltip: "Envia as versões salvas localmente para o GitHub.
+                Requer conexão com a internet."
+  "Atualizar do GitHub" → git pull (antes chamado "Baixar")
+      tooltip: "Baixa atualizações do GitHub para o seu computador.
+                Use quando outra pessoa enviou mudanças pro mesmo projeto."
+  "Histórico"           → mantém o nome
+      tooltip: "Mostra todas as versões salvas e permite restaurar uma
+                anterior."
+
+Layout da aba Git no terminal central (implementado, IMP-08):
+  QSplitter horizontal, proporção 68/32, ajustável pelo usuário.
+
+  ┌─ GIT LOCAL ──────────────────────────────────────┐
+  │  Salvar: mensagem opcional + Salvar no Git (vX)  │
+  │  Histórico logo abaixo do botão                  │
+  │  Abas: Salvar | Alterações | Ignore Global         │
+  │         Mais / Avançado                         │
+  └──────────────────────────────────────────────────┘
+  ┌─ GITHUB ─────────────────────────────────────────┐
+  │  [ Enviar pro GitHub ]  [ Atualizar do GitHub ]  │
+  │  Estado: ✓ Conectado / ✗ Sem repositório remoto  │
+  └──────────────────────────────────────────────────┘
+
+Estado de conexão e conta (implementado, IMP-09/10):
+  - Painel esquerdo mostra o usuário logado (_lbl_usuario) e o estado de
+    conexão do projeto (_lbl_estado_conexao).
+  - Sem remote: botão "Reconectar" aparece no painel esquerdo e no lado
+    GitHub; "Enviar pro GitHub" fica desabilitado.
+    "Reconectar" chama _acao_trocar_repo().
+  - Com remote: "Reconectar" oculto, "Enviar pro GitHub" habilitado.
+
+Comportamento desejado ainda NÃO implementado (ver _STATUS_GIT.txt):
+  - Falha de push sem remoto: mensagem em português simples no terminal
+    ("Repositório não conectado ao GitHub. Configure um repositório antes
+    de enviar.") e botão de recuperação visível (IMP-12/14, a confirmar).
+  - Reabrir projeto já publicado com origin ausente: restaurar o remote
+    a partir de projetos_recentes em config_github(), em thread, e
+    exibir "Repositório reconectado ao GitHub." (IMP-12).
+  - Histórico inline: "Histórico" deve abrir dentro da própria aba Git
+    (sub-aba ou QStackedWidget), sem abrir nova aba no terminal central.
+    Hoje o Signal abrir_historico_terminal(painel) faz main_window abrir
+    _PainelHistoricoVersoes em outra aba (IMP-11).
+  - Os campos do diálogo de publicação são enviados à API; a descrição é
+    sugerida por metadados locais ou pelo README e continua editável.
+
+─────────────────────────────────────────────────────────────────
+# FLUXO INTERNO
+─────────────────────────────────────────────────────────────────
+
+AUTENTICAÇÃO (Device Flow):
+  1. solicitar_device_code() → código 8 chars para o usuário
+  2. Abre browser em github.com/login/device
+  3. Usuário cola o código e autoriza
+  4. aguardar_autorizacao() detecta autorização (polling em thread)
+  5. Token salvo via ConfiguracaoGitHub
+  → Próximas sessões: login automático, sem interação
+  Escopos solicitados: repo, delete_repo, read:user, user:email, workflow.
+  repo autoriza repositórios privados e Actions Secrets; workflow permite
+  publicar/atualizar arquivos de workflow. Alterar os escopos exige reconectar.
+
+RELEASE EXTERNO DO MOTOR EXECUTAVEL:
+  1. ExecutavelHostAdapter valida a sessão OAuth sem expor o token ao motor.
+  2. GitHubAPI.garantir_repositorio_publico() verifica ou cria o destino
+     público na conta conectada; o código permanece no origin privado.
+  3. GitHubAPI.configurar_secret_release_externo() busca a chave pública do
+     Actions e cifra o token com PyNaCl/SealedBox antes do PUT do secret
+     RELEASE_EXTERN_TOKEN no repositório privado.
+  4. A escrita de secrets exige acesso ao repositório privado. A publicação
+     externa usa o token armazenado para o workflow criado no repositório privado.
+  5. O consumidor deve confirmar a reutilização do token atual: o escopo
+     delete_repo é amplo, e workflows com acesso ao secret podem usá-lo.
+
+PUBLICAR PROJETO EXISTENTE:
+  1. GitUIConta._DialogPublicar → nome e descrição sugeridos por
+     .hen/projeto.json; sem descrição salva, usa texto do README, se houver.
+     Os dois campos continuam editáveis.
+  2. GitHubAPI.criar_repositorio(nome, descricao, privado) envia os valores
+     informados para os metadados do repositório no GitHub.
+  3. GerenciadorGit: git init → git add → git commit → git remote
+     add origin → git push
+  4. criar_changelog_inicial(caminho) via COMPARTILHADO_/versionamento.py
+     cria CHANGELOG.md com cabeçalho vazio junto do VERSION
+  5. Signal projeto_baixado emitido
+  README:
+     arquivo existente na raiz é preservado e enviado pelo commit inicial.
+     Se não houver README, a publicação cria um usando o nome e a descrição
+     salvos no projeto ou preenchidos no diálogo.
+    ⚠ A publicação inicial não executa o preflight de tamanho de 100 MB.
+     O Ignore Global do usuário só protege o primeiro commit se já estiver
+     configurado; outros arquivos/pastas pesados podem entrar sem aviso.
+
+CRIAR REPOSITÓRIO AVULSO (_acao_criar_repo):
+  1. Verifica token — aborta se não há sessão ativa
+   2. QInputDialog → nome e visibilidade (público ou privado)
+  3. _bloquear_botoes(True)
+  4. _criar() em background via _em_thread:
+       → urllib POST para https://api.github.com/user/repos
+        → extrai clone_url sem alterar a URL
+       → git remote add origin <clone_url>
+  5. _concluido(clone_url):
+       → _bloquear_botoes(False)
+       → se clone_url is None: exibe erro no terminal (falha silenciosa)
+       → se ok: exibe URL no terminal + log.ok()
+
+COMMIT + PUSH:
+  1. A aba "Salvar" mostra o próximo patch de VERSION no botão.
+     Sem VERSION, usa v0.1.0. A mensagem é digitada no campo inline;
+     vazia, usa "Versão salva pelo hen Editor".
+  2. Antes do commit, em thread, a IDE remove do índice os arquivos
+     rastreados que correspondem ao Ignore Global e avisa no GitTerminal
+      quando encontra arquivo acima de 100 MB.
+  3. GerenciadorGit: git add . → git commit -m "vX.Y.Z — mensagem".
+     Não há diálogo modal obrigatório para confirmar a mensagem.
+  4. Após commit OK: registrar_changelog_commit(caminho, mensagem, nova_versao)
+     é chamado no worker, mesmo se a janela Qt for destruída; VERSION já foi
+     gravado para entrar no commit.
+  5. Botão "Enviar pro GitHub" → GerenciadorGit envia a branch atual para origin.
+  6. Após push OK: registrar_push(caminho) é chamado no worker.
+
+ENVIOS PENDENTES E CANCELAMENTO:
+  • Ao abrir a aba GitHub "Enviar", git log identifica os commits locais que
+    ainda não estão no upstream. Sem upstream, o fallback usa a branch remota
+    local se existir; sem ref remoto, lista o histórico local. O push padrão
+    continua sujeito à regra normal de avanço rápido do Git.
+  • O tamanho exibido soma blobs únicos e é uma estimativa do conteúdo; não
+    representa exatamente o tráfego comprimido da rede.
+  • "Enviar até esta versão" executa
+    git push origin <hash>:<branch_atual>, validando os commits anteriores.
+  • Arquivos acima de 100 MB e caminhos ignorados bloqueiam o envio. O painel
+    mostra um card com os caminhos e "Limpar histórico preso e destravar envio".
+    Após confirmação, a limpeza afeta somente o histórico local e mantém os
+    arquivos do projeto no disco. Com base remota, usa reset --soft até a base
+    e remove os caminhos do índice. Sem commit remoto, reconstrói um commit
+    inicial limpo por índice temporário. O GitHub não é alterado.
+  • Os cards de Enviar e do histórico local mostram o tamanho estimado dos
+    blobs; avisos resumidos identificam arquivos grandes ou ignorados.
+  • "Ignore Global" agrupa as regras, a limpeza do índice e a lista de arquivos
+    ou pastas presos. Há ações para remover do índice sem apagar arquivos,
+    purgar um caminho de commits pendentes e alterar uma regra global.
+  • "Adicionar ao Ignore Global" cria uma regra ancorada para o caminho; remover
+    apaga somente a regra exata que originou o bloqueio.
+
+TAMANHO ESTIMADO E REESCRITA LOCAL:
+  • O botão "Salvar no Git" soma em background os tamanhos dos arquivos
+    alterados, adicionados ou renomeados. Arquivos removidos não acrescentam
+    tamanho. O valor é uma estimativa do conteúdo que entrará no commit.
+  • Cada card do histórico local exibe blobs novos do commit, com unidade B,
+    KB ou MB, além de avisos quando arquivos atuais correspondem a regras de
+    ignore ou excedem 100 MB.
+  • Ao apagar uma versão, alterações staged, unstaged e arquivos não rastreados
+    são guardados com `git stash push -u -m
+    "hen-ide-auto-stash-apagar"` antes do rebase e restaurados com `stash pop`
+    após sucesso ou falha. Se a restauração gerar conflito, o stash permanece
+    disponível para recuperação manual.
+  • Operações compatíveis recebem um evento de cancelamento que encerra o
+    subprocesso Git; a UI reabilita os controles imediatamente e impede outra
+    operação até o processo anterior terminar.
+
+LIMPAR .GITIGNORE (git_gerente.limpar_cache_gitignore):
+  1. Usuário clica "🧹 Limpar .gitignore" em _PainelStatus
+  2. git ls-files -c -i --exclude-standard → lista arquivos rastreados
+     que violam o .gitignore atual
+  3. Se lista vazia → terminal.ok("Nenhum arquivo encontrado")
+  4. Se lista não vazia → git rm -r --cached --ignore-unmatch
+     --pathspec-from-file=- --pathspec-file-nul (caminhos via stdin)
+  5. Terminal exibe resultado; _PainelStatus.atualizar() recarrega lista
+  6. Arquivos NÃO são apagados do disco — apenas saem do índice Git
+  7. Usuário deve fazer commit para registrar a remoção no histórico
+
+MODO STAGING (ativado pelo botão "Main" do Git):
+  1. Usuário clica botão "Main" em GitUIProjeto
+  2. abrir_painel_git emitido
+  3. base.py: segunda conexão ao sinal → PainelArquivos.entrar_modo_staging()
+  4. FileTree exibe checkboxes; botões "Marcar tudo / Desmarcar tudo" aparecem
+  5. Ao sair da aba Git → PainelAbasInferior._trocar() → sair_modo_staging()
+
+RESTAURAR VERSÃO:
+  1. _JanelaHistorico lista commits via git log
+  2. Usuário clica "Restaurar" em um commit
+  3. GerenciadorGit: git checkout <hash>
+  4. FileWatcher detecta mudança no disco → editor recarrega
+  ⚠ Resultado: repositório entra em "detached HEAD"
+    Para voltar: git checkout main pelo terminal integrado
+
+PULL:
+   1. GerenciadorGit: git pull origin main com credencial temporária da sessão ativa
+  2. GerenciadorAbas_AutoSalve + FileWatcher detectam mudanças
+  3. Arquivos abertos no editor recarregam automaticamente
+
+INTEGRAÇÃO COM A TELA DE BOAS-VINDAS:
+  1. JanelaPicker consulta config_github() para descobrir a sessão ativa.
+  2. Sem sessão, exibe “GitHub não conectado” e mantém abrir/criar projeto local
+     disponíveis.
+  3. _PainelDeviceFlow existente realiza o login quando solicitado.
+  4. Troca, adição ou saída de conta atualiza a conta ativa e invalida a lista
+     anterior de repositórios.
+  5. GitHubAPI.listar_repositorios() fornece repositórios públicos e privados.
+  6. _WorkerClone encaminha o clone para GerenciadorGit.baixar_projeto().
+
+TROCAR REPOSITÓRIO NO PROJETO ABERTO:
+  1. GitUIProjeto exige uma sessão GitHub ativa.
+  2. GitHubAPI.listar_repositorios() carrega a lista da conta ativa em thread.
+  3. O usuário seleciona um repositório na janela; não há URL manual.
+  4. Após confirmação, GerenciadorGit.definir_remoto() grava apenas a URL
+     normal do clone, sem token.
+
+APAGAR REPOSITÓRIO NO GITHUB:
+  1. GitUIProjeto valida o origin e confirma a ação destrutiva.
+  2. GitHubAPI.deletar_repositorio() executa DELETE autenticado em thread.
+  3. O origin local só é removido se a API confirmar o sucesso.
+  4. A pasta e os arquivos locais nunca são apagados por essa ação.
+
+[IMPLEMENTADO] PROTEÇÃO ANTES DE SALVAR/ENVIAR:
+  1. Antes de salvar, em thread, o Git remove do índice os arquivos
+     rastreados que correspondem ao Ignore Global; arquivos físicos ficam.
+  2. A análise prévia avisa no terminal sobre arquivos maiores que 100 MB.
+     Não bloqueia o salvamento nem os adiciona ao Ignore Global automaticamente.
+  3. Antes do push, o mesmo desrastreamento é executado; o envio é bloqueado
+     quando commits pendentes ainda contêm blobs correspondentes ao Ignore
+     Global. Adicionar uma regra depois do commit não remove o blob do histórico.
+
+[PLANEJADO] CLASSIFICAÇÃO GERAL DE ARQUIVOS PESADOS (escopo além do preflight):
+  1. Detectar banco de dados, ambientes virtuais, pastas e outros binários.
+  2. Exibir um pop-up com opções de ignorar/limpar, salvar assim mesmo ou cancelar.
+  3. Analisar limites de tamanho aceitos pelo GitHub antes do push.
+
+[IMPLEMENTADO NO FLUXO "SALVAR NO GIT"] AÇÕES PARA ERROS LOCAIS:
+  1. Uma falha de salvamento com "index.lock" mostra orientação simples e
+     o botão "Destravar e tentar de novo" dentro do terminal Git.
+  2. A recuperação verifica processos Git e a idade da trava; se estiver
+     segura, pede confirmação e remove somente .git/index.lock.
+  3. O salvamento é repetido no máximo uma vez. Falhas de verificação ou
+     remoção explicam o motivo e não apagam arquivos do projeto.
+  4. Identidade ausente: pede nome/e-mail, confirma e grava somente na
+     configuração local deste repositório antes de repetir o salvamento.
+  5. Pasta com proprietário divergente: explica que a configuração
+     safe.directory é global e pede confirmação antes de confiar somente no
+     caminho exato do projeto.
+  6. Outras travas (.lock): orienta fechar operações concorrentes e permite
+     nova tentativa; não remove HEAD.lock, refs/*.lock nem outras travas.
+  7. Conflitos, hooks recusados e caminhos inválidos: abre o painel de
+     alterações para inspeção; nunca usa --no-verify nem resolve conflitos
+     sobrescrevendo arquivos.
+  8. Falha de filtro (incluindo Git LFS): explica que a configuração precisa
+     ser corrigida e oferece uma nova tentativa, sem desativar o filtro.
+  9. Caminho longo no Windows: pede confirmação, ativa core.longpaths somente
+     neste repositório e repete o salvamento.
+ 10. Falta de espaço/permissão: explica o que corrigir e só tenta novamente
+     quando o usuário clicar.
+ 11. Timeout: abre as alterações para conferir o estado antes de nova ação.
+ 12. Nenhuma alteração: avisa que não há commit; o botão "Ver arquivos
+     ignorados" lista os itens excluídos pelo .gitignore. A lista pode ser
+     copiada, mas nenhum arquivo ignorado é adicionado automaticamente.
+ 13. Índice/objetos/configuração corrompidos, repositório inválido ou erro
+     desconhecido: não recria nem sobrescreve arquivos; mostra o diagnóstico
+     e permite copiá-lo.
+  14. Toda correção que altera configuração explica o escopo e pede
+     confirmação. Toda nova tentativa depende de uma ação do usuário;
+     falhas desconhecidas nunca recebem "forçar", --no-verify ou exclusão
+     de trava genérica.
+  15. Esta matriz cobre somente a verificação e o salvamento local ("git
+     status", git add e git commit), não push, pull ou outros comandos.
+
+FONTES CONSULTADAS (documentação oficial do Git):
+  - https://git-scm.com/docs/git-add
+  - https://git-scm.com/docs/git-commit
+  - https://git-scm.com/docs/githooks
+  - https://git-scm.com/docs/git-config
+  - https://git-scm.com/docs/gitfaq
+  - https://git-scm.com/docs/gitattributes
+
+─────────────────────────────────────────────────────────────────
+# SINAIS / API PÚBLICA
+─────────────────────────────────────────────────────────────────
+
+  Módulo Git: sem sinais Qt emitidos para módulos externos.
+  A UI Git é auto-contida — reage a ações do usuário internamente.
+
+  API PÚBLICA (chamada de _NUCLEO_.APP/main_window.py ao abrir projeto):
+    git_ui.set_projeto(caminho: str)  — define repositório ativo
+    git_ui.set_arquivo_ativo(caminho: str)  — atualiza aba Arquivo
+      (chamado em mixin_abas ao trocar aba no editor)
+    GerenciadorGit.executar_autenticado(args, pasta, token)
+      — operação Git adicional autenticada; o token permanece no credential
+        helper temporário e é removido dos resultados, sem alterar origin.
+
+  SINAL USADO EXTERNAMENTE:
+    GitUIProjeto.abrir_painel_git  — emitido ao clicar botão "Main"
+      → base.py conecta a _abrir_aba_nucleo_no_terminal() E a
+        PainelArquivos.entrar_modo_staging()
+
+  Sinal a remover quando IMP-11 for feita:
+    GitUIProjeto.abrir_historico_terminal(object) e sua conexão no
+    main_window.
+
+
+# INTEGRAÇÕES
+─────────────────────────────────────────────────────────────────
+
+  _NUCLEO_.APP/main_window/base.py
+    Recebe signals: projeto_baixado(str),
+    criar_projeto_solicitado()
+    Conecta: abrir_painel_git → entrar_modo_staging()
+    Chama:   painel_git.conectar_painel_arquivos(painel_arquivos)
+    Deve chamar tela_projeto.montar_painel_terminal() para montar a aba
+    Git (layout GIT LOCAL | GITHUB).
+
+  _NUCLEO_.APP/Boas_Vindas/janela_picker.py
+    Reutiliza config_github(), _PainelDeviceFlow, GitHubAPI e
+    GerenciadorGit.baixar_projeto() para a área GitHub da tela inicial.
+
+  _NUCLEO_.APP/main_window/mixin_abas.py
+    Chama git_ui.set_arquivo_ativo(caminho) na troca de aba
+    do editor — alimenta o _PainelHistoricoArquivo.
+
+  _MOTORES_/painel_abas_inferior.py
+    PainelAbasInferior.conectar_painel_arquivos(painel) liga
+    painel_abas_inferior ao painel_arquivos para deactivar
+    staging ao trocar de aba.
+
+  _MOTORES_/FileTree/painel.py
+    PainelArquivos.entrar_modo_staging() / sair_modo_staging()
+    disparadas pelo ciclo de vida da aba Git.
+
+  _NUCLEO_/nucleo_exportar.py
+    Hook pre-push: nucleo.gerar_para_commit() antes do push.
+    [INFORMAÇÃO NÃO CONFIRMADA] aguarda implementação do Núcleo.
+
+  GerenciadorAbas_AutoSalve + FileWatcher
+    Detectam mudanças no disco após pull e checkout.
+    Recarregam automaticamente os arquivos abertos no editor.
+
+  LOG_/log.py
+    Todos os arquivos usam log. Nunca print().
+
+  CONFIGURA_/__init__.py
+    Constantes de cor e configuração usadas nos painéis Git.
+    O limite atual de 100 MiB fica em CONFIGURA_/__init__.py. A classificação geral
+    de bancos, venvs e artefatos pesados ainda está planejada.
+
+  COMPARTILHADO_/versionamento.py
+    criar_changelog_inicial(caminho)
+      → chamado em b__git_ui_conta._ao_publicar_projeto (publicação inicial)
+    registrar_changelog_commit(caminho, mensagem, versao)
+      → chamado em c__git_ui_projeto._ao_salvar._concluido (após commit OK)
+      → VERSION já escrito antes do commit; utilitário só escreve CHANGELOG
+    registrar_push(caminho)
+      → chamado em c__git_ui_projeto._ao_enviar._concluido (após push OK)
+    Todas as chamadas thread-safe (RLock de módulo em versionamento.py)
+
+─────────────────────────────────────────────────────────────────
+# REGRAS
+─────────────────────────────────────────────────────────────────
+
+- Device Flow roda em thread separada — nunca trava a UI
+- Polling do Device Flow respeita o intervalo retornado pelo GitHub
+- Todos os comandos git usam subprocess (git do sistema, não lib)
+- Chamadas de rede à GitHub API (ex: _acao_criar_repo) executadas
+  via _em_thread — nunca na thread principal
+- REQUISITO: git instalado no sistema e no PATH
+  Verificar: CMD → git --version
+- Token armazenado em %APPDATA%\hen\github_config.json
+- Login GitHub é opcional e config_github() é a fonte única da sessão.
+- Token não pode aparecer em URL, argumentos do Git, .git/config ou logs.
+- O guia explica Note, Expiration, Select scopes e Generate token, avisa que
+  um token sem expiração permanece válido até revogação e só abre a página
+  depois da confirmação do usuário.
+- Quando escopos necessários faltam, o guia lista os nomes ausentes e oferece
+  atalho para Git → Conta. A exclusão remota exige `delete_repo`; publicar um
+  Release exige `repo` e `workflow`.
+- A exclusão remota deve sempre ser identificada como "Apagar repositório no
+  GitHub" e exigir confirmação; nunca confundir com apagar a pasta local.
+- Credenciais para Git HTTPS devem existir somente durante a operação e ser
+  removidas ao final.
+- Sem strings de fonte hardcoded — ficam em CONFIGURA_/__init__.py
+- Se o script não tiver LOG_/log.py → adicionar
+- subprocess em _executar usa encoding='utf-8', errors='replace'
+  (Windows usa cp1252 por padrão — sem isso, arquivos com acentos
+  ou bytes fora do mapa travam o reader thread)
+- limpar_cache_gitignore() NUNCA apaga arquivos do disco
+  — só remove do índice (git rm --cached)
+- Staging visual NÃO usa git add diretamente — apenas prepara a
+  seleção visual; o commit efetivo usa git add via botão Salvar
+- Textos para o usuário em português simples, sem jargão do Git
+  (ex.: "ponto de restauração", "Prontos para salvar")
+- A trava de segurança nunca apaga arquivos do disco e nunca age sem
+  confirmação do usuário; o padrão do pop-up é Cancelar
+- A IDE nunca encerra processos do sistema (git.exe ou outros) sozinha
+
+─────────────────────────────────────────────────────────────────
+# OBSERVAÇÕES
+─────────────────────────────────────────────────────────────────
+
+- Em b__git_ui_conta.py, o botão “✚ Novo Projeto” já é criado como filho
+  de corpo. Não chamar setVisible(True) enquanto a interface ainda está
+  sendo montada; o widget deve entrar no layout e herdar a visibilidade do pai.
+  A remoção da chamada explícita foi verificada no código; o comportamento
+  visual ainda precisa ser confirmado no Windows.
+
+- Em c__git_ui_projeto/_projeto.py, _ao_salvar usa git describe por
+  subprocess.run sem opcoes_processo_sem_console() quando o projeto ainda não
+  tem VERSION. Não há ligação direta desse caminho com os sinais de scroll;
+  a aparição de console nesse caso ainda precisa de validação no Windows.
+
+- Chave OAuth do projeto: https://github.com/settings/applications/3637104
+
+- Restaurar versão coloca o repo em "detached HEAD".
+  Retorno ao estado atual: git checkout main (ou master)
+  pelo terminal integrado da IDE.
+
+- git_terminal.py é exclusivo para logs do painel Git —
+  diferente do terminal PowerShell da IDE.
+
+- _em_thread (_Ponte em git_ui_utils.py) usa threading.Thread com
+  daemon=True; exceções na tarefa são capturadas silenciosamente e
+  resultado None é emitido ao callback — o callback deve tratar None
+  como falha (padrão: exibir erro no terminal + log).
+
+- Padrão de barra de busca (Diferenças e Arquivo):
+  QLineEdit → textChanged → _ao_buscar*(texto).
+  Usa QTextEdit.ExtraSelection com fundo #3a3a00 / texto #ffee44.
+  Scroll automático para a primeira ocorrência. Contador "N resultados"
+  ao lado do campo. Limpa ao trocar de arquivo/commit.
+
+- _PainelStatus._ocultar_ruido=True por padrão — arquivos _* e
+  pastas __pycache__ ocultos até o usuário desativar o filtro.
+  O filtro age em _preencher_grupo() recursivamente.
+
+- Remotas em _PainelRamificacoes têm UserRole=None para evitar
+  que o menu de contexto tente fazer checkout nelas (git checkout
+  de uma remote branch exige criar branch local de rastreamento).
+
+- limpar_cache_gitignore(): usa git ls-files -i --exclude-standard
+  que respeita todos os padrões de .gitignore, .gitignore global e
+  .git/info/exclude. Não precisa parsear o .gitignore manualmente.
+  (ver [VERIFICAR] sobre -c em git_gerente.py, na seção ARQUIVOS)
+
+- Um .gitignore só vale para arquivos ainda não rastreados. Arquivo que
+  já entrou no índice continua aparecendo no git status até ser retirado
+  com git rm --cached (é o que o botão "Limpar .gitignore" faz).
+
+─────────────────────────────────────────────────────────────────
+# TEMA, TOKEN E CONTRASTE DAS ABAS
+─────────────────────────────────────────────────────────────────
+
+- O painel Git aplica a paleta CONFIGURA_ também aos estilos locais de login,
+  abas, campos, badges, listas de Ignore Global e caminhos presos no Git.
+- No hot reload, a árvore de widgets é recolorida a partir do tema ativo;
+  checkboxes usam borda visível, fundo contrastado e destaque no hover/marcado.
+- A tela de login oferece “Como gerar o token?” junto ao campo de token manual.
+  O guia é exibido antes de abrir a página de tokens e pode levar diretamente
+  à tela Git → Conta.
+- A validação prévia do Release ocorre pela API usando `X-OAuth-Scopes`.
+  O token precisa de `repo` e `workflow`; a IDE não exige `delete_repo` para
+  publicar. A ação de apagar repositório mantém sua checagem independente.
+- Tokens não são incluídos no texto do guia, nos parâmetros de abertura da
+  página, em URLs ou nos logs. O aviso orienta tratar tokens como senhas.
+
+─────────────────────────────────────────────────────────────────
+# TRADUÇÃO DA SAÍDA
+─────────────────────────────────────────────────────────────────
+
+- `git_terminal.py` encaminha as mensagens apresentadas ao motor oficial
+  `_MOTORES_/TRADUTOR`, com contexto `GITS`.
+- A cobertura inclui mensagens recorrentes de status, resumo de arquivos,
+  fim de envio e configuração de branch. Nomes entre aspas e caminhos ficam
+  preservados pelo Cofre.
+- A preferência global pode ser alternada na barra de status da IDE.
+- Saídas novas do Git ou respostas específicas do provedor podem continuar
+  parcialmente em inglês; consulte `RESPOSTA_GEMINI.txt`.

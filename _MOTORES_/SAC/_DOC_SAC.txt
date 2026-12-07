@@ -1,0 +1,123 @@
+# SAC — Sistema de Análise e Conhecimento
+
+## Identidade
+
+**SAC** significa **Sistema de Análise e Conhecimento**. É um subsistema da hen
+IDE que acompanha a estrutura, o estado e o conhecimento de cada projeto aberto.
+
+O SAC não é a infraestrutura central da IDE: é um subsistema focado nos
+projetos que a IDE abre.
+
+## O que faz
+
+- Indexa código Python e atualiza o índice incrementalmente.
+- Detecta problemas estruturais por AST, sem chamar IA.
+- Mantém contexto e histórico do projeto para outras inteligências artificiais.
+- Inclui contexto do projeto nas chamadas de IA e atualiza um log de performance
+  a partir das notas do usuário quando essa ação é solicitada.
+- Gera documentação, README, estrutura para site e docstrings quando solicitado.
+- Formata código Python conforme as configurações da IDE.
+- Exibe índice, árvore, alertas e documentos no painel do projeto e no terminal.
+
+O processamento demorado roda em threads. O SAC não chama IA automaticamente a
+cada salvamento; a IA é usada em ações solicitadas pelo usuário.
+
+## Organização dos arquivos
+
+O pacote atual do subsistema é `_MOTORES_/SAC/`. Seus principais componentes são:
+
+- `sac_projeto.py`: orquestra índice, diagnóstico e conhecimento do projeto;
+  exporta `SACProjeto`.
+- `sac_indice.py`: análise AST e atualização incremental do índice.
+- `sac_diagnostico.py`: diagnósticos estruturais sem IA.
+- `sac_conhecimento.py`: contexto persistente, documentos e histórico.
+- `sac_ia.py`: chamadas de IA e prompts editáveis.
+- `sac_documentador.py`: documentação do projeto e materiais de publicação.
+- `sac_gerador_docstrings.py`: geração de docstrings.
+- `sac_aba_instrucoes.py`: instruções exibidas na IDE.
+- `painel_sac_terminal.py`: painel de documentos, árvore e alertas; exporta
+  `PainelSACTerminal`.
+- `painel_projeto.py`: ações do SAC, status, formatação e acesso às notas.
+- `formatar_codigo.py`: formatação do código Python.
+
+## Dados de cada projeto
+
+O SAC grava seus dados em `<raiz_do_projeto>/.hen/sac/`.
+
+- Arquivos editáveis/visíveis: `projeto.md`, `decisoes.md`, `NOTAS.hen`,
+  `PROJETO.md`, `_DOC_PERFORMANCE.txt`, README e documentos gerados.
+- Dados internos em `_dados_/`: índice, grafo, módulos, estado, alertas,
+  arquitetura e histórico.
+
+Na primeira gravação, o SAC copia arquivos de `.hen/nucleo/` para `.hen/sac/`
+quando necessário. A cópia não apaga a pasta antiga nem sobrescreve arquivos
+que já existam no destino. Arquivos identificados como credenciais ou segredos
+são ignorados durante essa cópia.
+
+O `historico.md` fica em `_dados_` e é acumulativo. Quando existe um
+`CHANGELOG.md` na raiz do projeto, novas entradas são anexadas ao histórico;
+entradas já registradas não são repetidas.
+
+O nome antigo `.hen` continua excluído das varreduras para evitar que dados
+legados sejam indexados.
+
+## Integração com IA
+
+- O papel atual de provedor de IA é `sac`.
+- Se a IDE ainda não tiver esse papel configurado, o SAC tenta o papel legado
+  `nucleo` antes do fallback local Ollama.
+- Prompts atuais ficam em `sac_prompts.json`; o arquivo antigo é copiado se o
+  novo ainda não existir.
+- A camada de configuração atual é `gerenciador_sac`; enquanto a IDE não tiver
+  esse módulo, o SAC aceita `gerenciador_nucleo`.
+- O contexto enviado à IA pode incluir `projeto.md`, `decisoes.md`, as notas do
+  usuário, alertas, o estado do SAC e as últimas linhas do `historico.md`.
+- Se `_DOC_PERFORMANCE.txt` existir e tiver o marcador `LOG DE PERFORMANCE`,
+  suas últimas 30 linhas também entram no contexto da IA.
+
+### Atualização do log de performance
+
+- A ação “Atualizar Log de Performance” lê as notas e o log atual, e pede à IA
+  para registrar apenas informações de performance mencionadas pelo usuário.
+- A execução é sob demanda, em uma thread; não ocorre automaticamente a cada
+  salvamento.
+- O arquivo salvo é `.hen/sac/_DOC_PERFORMANCE.txt`. Se as notas não trouxerem
+  informações relevantes, o arquivo não é alterado.
+- O leitor da aba “Documentos” no terminal lista atualmente apenas arquivos
+  `.md`; os documentos `.txt` não aparecem nessa aba.
+
+## Integração com a aplicação e compatibilidade
+
+- `_NUCLEO_/APP/sac_host_adapter.py` conecta o motor SAC aos recursos da
+  `MainWindow`, incluindo abertura de arquivo, notificações, provedores de IA e
+  painel no terminal.
+- O carregador de motores importa o pacote em `_MOTORES_.SAC`.
+- Permanecem aliases de compatibilidade para `NucleoProjeto`,
+  `PainelNucleoTerminal` e nomes antigos de armazenamento. Eles não representam
+  os caminhos atuais.
+
+## Fluxo e API principal
+
+- `SACProjeto.definir_projeto()` conecta conhecimento, índice e diagnóstico ao
+  projeto aberto.
+- `SACProjeto.ao_arquivo_salvo()` encaminha o arquivo alterado ao indexador;
+  quando o índice é atualizado, o SAC salva índice/grafo/módulos, executa o
+  diagnóstico e atualiza os documentos estruturais.
+- `SACProjeto.para_system_prompt()` fornece o contexto persistente para a IA.
+- `SACProjeto.gerar_para_commit()` registra um evento no histórico. O adaptador
+  expõe `notificar_commit()`, mas a ligação automática desse aviso ao fluxo de
+  push não está confirmada neste workspace.
+
+## Regras
+
+- Não sobrescrever `decisoes.md` nem as notas do usuário.
+- Não chamar IA automaticamente a cada salvamento.
+- Manter o histórico acumulativo.
+- Não executar código do usuário no ambiente virtual da IDE.
+- Não indexar `.hen`, `.git`, ambientes virtuais ou caches.
+
+## Limitação conhecida
+
+O grafo e a análise de dependências ainda se concentram em arquivos Python.
+Projetos HTML/CSS/JS podem não aparecer completamente no grafo até que sejam
+adicionados parsers para essas linguagens.

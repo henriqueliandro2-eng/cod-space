@@ -1,0 +1,322 @@
+# 📁 COMPARTILHADO_\APPDATA\_DOC_APPDATA_.txt
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+hen IDE — Módulo COMPARTILHADO_.APPDATA
+Última atualização: 2026-11-02 (caminhos reais do AppData e dos temas)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+# OBJETIVO
+Ser o ponto único de acesso e controle dos dados do usuário. Em execução
+pelo código-fonte, a pasta é ~/AppData/Roaming/hen_basic_sandbox/; no
+executável empacotado, é ~/AppData/Roaming/hen_basic/. Em um Windows
+padrão, essas pastas ficam dentro de %APPDATA%. Nenhum outro módulo da IDE
+deve montar caminhos de AppData na mão nem criar pastas por conta
+própria — tudo passa por aqui.
+
+Padrão arquitetural: Singleton Facade.
+
+─────────────────────────────────────────────────────────────────
+# RESPONSABILIDADES
+─────────────────────────────────────────────────────────────────
+
+1. ESTRUTURA DO APPDATA
+   Garante, na inicialização, que todas as pastas e arquivos padrão
+   existam antes de qualquer módulo tentar usá-los.
+
+2. CAMINHOS CANÔNICOS
+   Expõe cada caminho do AppData como propriedade da classe.
+   Quem precisar de um caminho pede ao GerenciadorAppData — nunca
+   calcula na mão usando PASTA_APPDATA + string.
+
+3. BACKUPS DE CONFIGURAÇÃO
+   fazer_backup() copia os JSONs ativos de AppData/ para
+   _conf_bakup/ com timestamp no nome. Rotação FIFO — máximo 5
+   cópias por arquivo. Chamado automaticamente no closeEvent().
+
+4. VENV COMPARTILHADA
+   Expõe o caminho e o executável Python da venv global do usuário
+   (_venv_hen_/) para qualquer módulo que precisar.
+
+5. RESTAURAR PADRÃO
+   restaurar_padrao(componente) copia o JSON de fábrica direto de
+   CONFIGURA_/ (fonte de verdade do projeto) sobre o arquivo ativo em
+    PASTA_APPDATA. Para "tema", a fonte é
+    CONFIGURA_/defaults/temas/tema_padrao.json; para "configurar", é
+    CONFIGURA_/defaults/configurar.json.
+   AppData/default/ não é mais usada como fonte de restauração. Versões
+   antigas podem ainda conter dados nessa pasta; o código atual a preserva
+   e não a remove automaticamente. A origem de restauração continua sendo
+   CONFIGURA_/ (a fonte de verdade do projeto).
+   O chamador é responsável por disparar o hot-reload após restaurar.
+
+6. TEMAS DA IDE
+    A pasta CONFIGURA_/defaults/temas/ contém os temas pré-instalados.
+    estrutura.py copia os JSONs para PASTA_APPDATA/temas/ no primeiro
+    uso. Novos temas do usuário também ficam em PASTA_APPDATA/temas/.
+
+7. SCRIPTS EXTERNOS / TAREFAS
+   A pasta tarefas/ é o destino canônico.
+   appdata.tarefas → caminho garantido e centralizado.
+
+─────────────────────────────────────────────────────────────────
+# ARQUIVOS DO PACOTE
+─────────────────────────────────────────────────────────────────
+
+  __init__.py        Exporta GerenciadorAppData e a instância
+                     singleton pronta (appdata).
+
+  gerenciador.py     GerenciadorAppData — Singleton/Facade.
+                     Propriedades de caminho + inicializar() +
+                     restaurar_padrao().
+
+  estrutura.py       garantir_estrutura() — cria pastas e copia
+                     templates no primeiro uso. Stdlib puro.
+                     Funções internas:
+                       _garantir_jsons_configura() — JSONs ativos, agora
+                                                      dentro de configuracoes/
+                                                      (reorganizado 2026-07-15)
+                       _migrar_pasta_editor_states() — copia editor_states/
+                                                      → estado_editor/, sem
+                                                      apagar a origem
+                       _migrar_arquivos_soltos()    — valida e copia arquivos
+                                                      legados para os novos
+                                                      diretórios, sem sobrescrever
+                       _migrar_pasta_scripts()       — copia scripts/ para
+                                                      tarefas/, sem apagar origem
+                       _garantir_temas()           — temas do menu
+                       _garantir_templates_autocompletar()
+                       _garantir_ia()              — copia perguntas.json e system_prompt.json
+                                       de COMPARTILHADO_.APPDATA/ia/ para AppData/ia/ (1x)
+        _garantir_leia_me()         — cria LEIA-ME.txt na raiz
+                                                      do AppData (só na 1ª vez;
+                                                      nunca sobrescreve)
+                       _limpar_legado()            — no-op de compatibilidade;
+                                                      nunca apaga default/
+
+  backup.py          fazer_backup() — copia JSONs ativos para
+                     _conf_bakup/ com timestamp; rotação FIFO 5 cópias.
+                     Chamado em MainWindow.closeEvent().
+
+  temas/             Pasta com os temas pré-instalados da IDE.
+                     tema_padrao.json é o tema padrão explícito.
+                     Copiados para AppData/temas/ no primeiro uso.
+                     Novos temas do usuário ficam em AppData/temas/.
+
+─────────────────────────────────────────────────────────────────
+# ESTRUTURA DE PASTAS GERENCIADA
+─────────────────────────────────────────────────────────────────
+
+  {PASTA_APPDATA}/
+  ├── LEIA-ME.txt            explicação em português simples da pasta
+  ├── configuracoes/         JSONs de configuração do usuário (novo 2026-07-15
+  │   │                      — antes ficavam soltos direto na raiz)
+  │   ├── configurar.json    configurações ativas
+  │   ├── atalhos.json       mapeamento de teclas ativo
+  │   ├── nucleo.json        configuração do núcleo ativa
+  │   ├── autocomplete.json  autocomplete ativo
+  │   └── perfil.json        perfil/licença do usuário
+  ├── _conf_bakup/           backups automáticos das configs globais
+  │   └── <nome>_YYYYMMDD_HHMMSS.json  (máx. 5 por arquivo, FIFO)
+  ├── estado/                estado persistente da janela e sessão
+  │   ├── layout.json        painéis, splitters e tema ativo
+  │   ├── recentes.json      histórico de projetos (máx. 10)
+  │   └── sessao.json        abas e projeto da última sessão
+  ├── logs/                  arquivos de diagnóstico
+  │   ├── hen.log            log operacional da IDE
+  │   └── hen_workers.log    diagnóstico de workers e threads
+  ├── estado_editor/         estado salvo por arquivo (cursor/scroll/BPs) —
+  │                          arquivos antigos são copiados, não removidos
+  ├── tarefas/               scripts e tarefas globais do usuário
+  │   └── tarefas.json       tarefas globais da IDE
+  ├── autocompletar/         templates de autocompletar editáveis
+  │   ├── simbolos.json
+  │   ├── palavras.txt
+  │   └── emojis.json
+  ├── ia/                    prompts, perguntas e provedores configurados
+  ├── sac/                   prompts editáveis do SAC
+  ├── templates/             templates de arquivos para novos projetos
+  ├── seguranca/             credenciais e configurações de integrações
+  │   └── github_config.json configuração/token do GitHub
+  ├── navegador/              perfil e banco SQLite do navegador integrado
+  ├── dicionarios/           dicionários PT-BR e vocabulário pessoal
+  ├── temas/                 temas instalados e baixados pelo usuário
+  │   ├── tema_padrao.json   tema padrão da IDE (pré-selecionado na 1ª execução)
+  │   ├── acre_dia.json
+  │   ├── acre_noite.json
+  │   └── ...54 temas dos estados...
+  └── _venv_hen_/            venv compartilhada de pacotes globais
+
+  Arquivos antigos que ficaram soltos na raiz são copiados apenas quando
+  o novo destino ainda não existe e a origem passa na validação. A origem
+  permanece intacta. Se já houver destino, ambos são preservados e o destino
+  canônico válido tem prioridade. AppData/default/ também é preservada.
+
+─────────────────────────────────────────────────────────────────
+# SISTEMA DE TEMAS — ARQUITETURA
+─────────────────────────────────────────────────────────────────
+
+O tema ativo é SEMPRE um arquivo de PASTA_APPDATA/temas/.
+Não existe mais um "thema.json" separado na raiz do AppData — essa
+duplicata foi eliminada em 2026-07-15 (ver OBSERVAÇÕES).
+
+   Tema ativo:  PASTA_APPDATA/temas/<nome>.json
+               Caminho salvo em layout.json como "tema_json"
+
+  Fallback / padrão de fábrica:
+                PASTA_APPDATA/temas/tema_padrao.json
+               Usado na primeira execução, se o arquivo salvo sumir,
+               ou ao clicar em "Restaurar Padrões" (restaura este
+                arquivo específico a partir de CONFIGURA_/defaults/temas/).
+               ARQUIVO_TEMA (CONFIGURA_/__init__.py) aponta para ele.
+
+  Ctrl+3 abre o tema ativo (não um arquivo fixo).
+  ThemaExplorer é acionado para qualquer arquivo de AppData/temas/.
+  Hot-reload funciona sobre o tema ativo.
+
+─────────────────────────────────────────────────────────────────
+# FLUXO INTERNO
+─────────────────────────────────────────────────────────────────
+
+Inicialização (main.py — entre carregar_fontes() e MainWindow()):
+  from COMPARTILHADO_.APPDATA import appdata
+  appdata.inicializar()
+    → garantir_estrutura(PASTA_APPDATA, pasta_configura)
+         → cria pastas ausentes (incluindo estado/, logs/, ia/, sac/,
+           templates/ e seguranca/)
+         → copia arquivos legados válidos para os caminhos canônicos,
+           sem sobrescrever destinos ou apagar origens
+         → copia padrões de CONFIGURA_/ e temas/autocompletar ausentes
+         → preserva AppData/default/ e diretórios antigos
+    → log.ok() para cada item criado
+    → self._inicializado = True (idempotente)
+
+Ao fechar a IDE (MainWindow.closeEvent()):
+  from COMPARTILHADO_.APPDATA.backup import fazer_backup
+  fazer_backup()
+    → copia JSONs ativos → _conf_bakup/<nome>_YYYYMMDD_HHMMSS.json
+    → rotação FIFO: apaga excedentes > MAX_COPIAS=5
+  _gerenciador_abas.salvar_sessao()
+    → escreve sessao.json
+
+Uso em qualquer módulo:
+  from COMPARTILHADO_.APPDATA import appdata
+  caminho = appdata.estado_editor   # caminho centralizado
+  caminho = appdata.temas           # Path garantido
+
+Restaurar padrão (menu Configurações → "Restaurar Padrões"):
+  restaurar_padroes() em main_window/base.py
+  → chama appdata.restaurar_padrao(componente) para cada componente
+    ("tema", "configurar", "atalhos", "nucleo")
+  → "tema" e "configurar" leem CONFIGURA_/defaults/; os demais componentes
+    leem seus arquivos de referência em CONFIGURA_/ e copiam sobre o arquivo ativo
+  → configurar.json é copiado de defaults/configurar.json e restaura também
+    a preferência global traducao_ativa
+  → único caminho de código para restaurar padrões: o mesmo método
+    do facade fica disponível para qualquer chamador futuro
+  → o tema selecionado em PASTA_APPDATA/temas/ NÃO é trocado — apenas o
+    conteúdo de tema_padrao.json é resetado ao original de fábrica
+
+─────────────────────────────────────────────────────────────────
+# SINAIS / API PÚBLICA
+─────────────────────────────────────────────────────────────────
+
+  AppData: sem sinais Qt emitidos externamente.
+  A inicialização é síncrona; resultado disponível imediatamente.
+
+  API PÚBLICA:
+    appdata.inicializar()              — deve ser chamado no startup (passo 4)
+    appdata.raiz                       → Path — hen_basic_sandbox (fonte) ou
+                                                    hen_basic (executável)
+    appdata.sessao                     → Path — raiz/estado/sessao.json
+    appdata.estado                     → Path — raiz/estado/
+    appdata.logs                       → Path — raiz/logs/
+    appdata.ia                         → Path — raiz/ia/
+    appdata.sac                        → Path — raiz/sac/
+    appdata.templates                  → Path — raiz/templates/
+    appdata.seguranca                  → Path — raiz/seguranca/
+    appdata.navegador                  → Path — raiz/navegador/
+    appdata.estado_editor              → raiz/estado_editor/
+    appdata.configuracoes              → Path — raiz/configuracoes/ (novo 2026-07-15)
+    appdata.temas                      → Path — raiz/temas/
+    appdata.venv_compartilhada         → Path — raiz/_venv_hen_/
+    appdata.python_compartilhado       → Path — venv_compartilhada/Scripts/python.exe
+    appdata.venv_compartilhada_existe  → bool
+
+  Regra de uso: sempre via appdata.<propriedade>; NUNCA montar caminhos à mão.
+  Import lazy dentro de funções — nunca no topo de módulos que carregam
+  antes de appdata.inicializar().
+
+
+─────────────────────────────────────────────────────────────────
+# INTEGRAÇÕES
+─────────────────────────────────────────────────────────────────
+
+  Consome:
+    CONFIGURA_/__init__.py    → PASTA_APPDATA, constantes de caminho
+    CONFIGURA_/*.json         → arquivos de fábrica: cópia inicial (1º uso)
+                                 E fonte para restaurar_padrao()
+    CONFIGURA_/defaults/temas/ → temas pré-instalados para PASTA_APPDATA/temas/;
+                                 tema_padrao.json é a fonte de restore de "tema"
+    CONFIGURA_/autocompletar/ → templates para autocompletar/
+    LOG_/log.py               → import lazy (evita circular no startup)
+
+  É consumido por:
+    main.py                    → appdata.inicializar() no startup ✅
+    _NUCLEO_.APP/main_window.py       → fazer_backup() no closeEvent() ✅
+    _MOTORES_.EDITORES/Autocomplete/     → appdata.autocompletar (fontes) ✅
+    _MOTORES_.EDITORES/Core/estado_EDITORES.py → appdata.estado_EDITORES (pendente)
+    _MOTORES_/GITS/    → appdata.github_config (seguranca/github_config.json)
+    qualquer módulo que precisar de caminho de AppData
+
+─────────────────────────────────────────────────────────────────
+# REGRAS
+─────────────────────────────────────────────────────────────────
+
+- Nenhum módulo externo monta caminhos de AppData na mão —
+  sempre via appdata.<propriedade>
+- garantir_estrutura() é stdlib puro — sem PySide6
+- import de LOG_/log.py é sempre lazy (dentro dos métodos)
+  para evitar import circular na inicialização
+- restaurar_padrao() NÃO dispara hot-reload — responsabilidade
+  do chamador (mantém o módulo desacoplado de Qt)
+- Toda falha de I/O é silenciosa (try/except sem relançar)
+- Idempotente: inicializar() pode ser chamado quantas vezes
+  quiser sem efeito colateral
+- Sem bibliotecas externas além de PySide6 + stdlib Python
+
+─────────────────────────────────────────────────────────────────
+# OBSERVAÇÕES
+─────────────────────────────────────────────────────────────────
+
+- (2026-07-15, histórico) AppData/default/ deixou de ser criada ou usada
+  como fonte de restauração. A razão foi evitar padrões desatualizados:
+  restaurar_padrao() lê diretamente de CONFIGURA_/. O código atual preserva
+  qualquer AppData/default/ que já exista; a retirada da estrutura ativa
+  não autoriza apagar dados antigos do usuário. "thema.json" também deixou
+  de ser o caminho ativo; ARQUIVO_TEMA aponta para temas/tema_padrao.json.
+
+- CONFIGURA_/default/ (a pasta antiga, anterior à reorganização de
+  2026-07-14) já tinha sido removida antes (era letra morta, só tinha
+  README). Não confundir com AppData/default/, que é o item removido
+  em 2026-07-15 acima — eram coisas diferentes com nome parecido.
+
+- Os temas pré-instalados vivem em CONFIGURA_/defaults/temas/.
+  estrutura.py copia esses arquivos para PASTA_APPDATA/temas/.
+
+- A venv compartilhada (_venv_hen_/) é a terceira venv do projeto:
+    venv da IDE      → D:\_PROJETOS\Editor_Terminal\.venv\
+    venv do usuário  → <projeto>\.venv\
+    venv compartilhada → PASTA_APPDATA\_venv_hen_\
+
+- backup.py está implementado e ativo. venv_manager.py é o único
+  módulo planejado restante.
+
+- gerenciador.py::restaurar_padrao() e main_window/base.py::
+  restaurar_padroes() foram unificados em 2026-07-15: o segundo agora
+  delega ao primeiro por componente, em vez de duplicar a lógica de
+  cópia de arquivos. Um único caminho de código para restaurar padrões.
+
+- O motor de autocomplete lê do AppData (appdata.autocompletar) com
+  cache interno (_CACHE_FONTES). Para forçar releitura sem reiniciar
+  a IDE, chamar _invalidar_cache_fontes() de autocomplete.py.

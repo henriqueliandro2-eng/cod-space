@@ -1,0 +1,284 @@
+# hen-basic/documentos/_DOC_PROJETO.txt
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  hen IDE — DOCUMENTO MESTRE
+  Última atualização: 2026-11-30 (blindagem noconsole, PTY e encerramento cooperativo)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+HIERARQUIA DOS DOCUMENTOS
+─────────────────────────
+1. documentos/_DOC_PROJETO.txt     ← visão geral e arquitetura
+2. documentos/_DOC_RESUMO.txt      ← estado atual agregado
+3. documentos/_DOC_PERFORMANCE.txt ← performance e fixes
+4. _DOC_[MÓDULO].txt           ← contrato detalhado do módulo
+5. _STATUS_[MÓDULO].txt        ← estado, pendências e problemas
+
+OBJETIVO DO PROJETO
+───────────────────
+A hen IDE é uma IDE desktop para desenvolvimento Python com PySide6.
+Seu fluxo de abertura de projetos prioriza isolamento de processos para evitar
+que threads, painéis e recursos Qt de projetos diferentes compartilhem o mesmo
+processo de execução.
+
+COMO INSTALAR E RODAR
+─────────────────────
+1. Iniciar main.py sem argumento para abrir o picker de boas-vindas.
+2. Escolher um projeto no picker.
+3. O lançador inicia uma nova execução de main.py com --projeto=<caminho>.
+4. A MainWindow é aberta diretamente no projeto escolhido.
+5. [INFORMAÇÃO NÃO CONFIRMADA] Pré-requisitos, dependências e procedimento de
+   instalação completo não estão definidos nos documentos disponíveis nesta sessão.
+
+INTERFACE — O QUE O USUÁRIO VÊ
+───────────────────────────────
+• Picker inicial com projetos recentes, abrir projeto, abrir arquivo, clone Git,
+  configuração de destino, interpretador Python, criação de novo projeto e estado
+  opcional da conta GitHub com acesso aos repositórios da sessão ativa.
+• Editor principal aberto diretamente quando um caminho é recebido por --projeto.
+• O picker pode ser exibido como diálogo não-modal dentro do editor no modo dialog.
+
+CASOS DE USO
+────────────
+• Iniciar a IDE sem projeto e escolher um projeto recente.
+• Abrir uma pasta existente ou um arquivo Python como projeto.
+• Criar um novo projeto com templates e uma venv escolhida.
+• Clonar um repositório e abrir o projeto clonado.
+• Abrir outro projeto em uma nova instância sem desmontar o editor atual.
+
+ARQUITETURA GERAL
+─────────────────
+Processo picker
+  main.py sem --projeto
+    └─ QApplication
+        └─ JanelaPicker(modo="boot")
+             ├─ UI leve
+             ├─ workers sob ação do usuário
+             └─ lancador_projeto.abrir_projeto_novo_processo()
+
+Processo editor
+  main.py --projeto=<caminho>
+    └─ QApplication
+        └─ MainWindow(projeto_inicial=<caminho>)
+
+Regra de isolamento:
+  cada projeto escolhido → novo processo Python → MainWindow própria
+  Não abrir projeto novo substituindo o projeto do processo atual.
+
+ESTRUTURA DE MÓDULOS
+────────────────────
+  _NUCLEO_.APP/Boas_Vindas/  | entrada leve, criação e lançamento de projetos
+                       | _DOC_BOAS_VINDAS.txt / _STATUS_BOAS_VINDAS.txt
+  _MOTORES_/GITS/ | autenticação GitHub, repositórios e operações Git locais
+                            | _DOC_GIT.txt / _STATUS_GIT_.txt
+  _NUCLEO_/FILE_TREE/       | árvore permanente de arquivos e operações de projeto
+                            | _DOC_FILETREE_.txt / _STATUS_FILETREE_.txt
+  _MOTORES_.EXECUTAVEL/          | build local PyInstaller + release via GitHub Actions
+                          | configuração e arquivos gerados ficam por projeto em .hen/
+  _MOTORES_/painel_EXECUTAVEL.py | configuração do build para o projeto ativo
+  _MOTORES_/_VENV_HEn_/        | painel e gerenciamento da venv compartilhada da IDE
+                            | _DOC_VENV_HEn_.txt / _STATUS_VENV_HEn_.txt
+  _MOTORES_/INTELIGENCIA_ARTIFICIAL/ | painel IA, agentes, ferramentas e HenTree
+                             | perfil independente; integrações via IntelligenceHost
+   _MOTORES_/NAVEGADOR/       | navegador em aba central; AppData isolado e
+                              | QtWebEngine carregado sob demanda
+  _NUCLEO_/APP/terminal_tab_widget.py
+                           | botão 🐍 e abertura singleton do painel _venv_hen_
+  _NUCLEO_/APP/Main_window/  | janela principal do editor e seus mixins
+                            | _NUCLEO_/APP/_DOC_APP_.txt
+  COMPARTILHADO_.APPDATA/           | dados persistentes da aplicação
+                       | COMPARTILHADO_.APPDATA/_DOCCOMPARTILHADO_/appdata.txt
+  COMPARTILHADO_/       | utilitários compartilhados e configuração de processos
+                        | COMPARTILHADO_/_DOCCOMPARTILHADO_.txt
+  _MOTORES_/TERMINAIS/         | terminais e painéis de execução
+                            | _MOTORES_/TERMINAIS/_DOC_TERMINAIS_.txt
+  _MOTORES_/TRADUTOR/           | motor offline de tradução técnica
+                            | _MOTORES_/TRADUTOR/_DOC_TRADUTOR_.txt
+
+PERFIS DE BOOT DOS MOTORES
+──────────────────────────
+O catálogo e os perfis vivem em _NUCLEO_/APP/motor_loader.py e
+_NUCLEO_/perfis_motores.json. O perfil padrão "normal" habilita os onze
+motores opcionais catalogados; "full" é um perfil explícito com os mesmos onze.
+TRADUTOR fica ativo também nos perfis reduzidos como serviço transversal;
+"file_tree_only" mantém a árvore do núcleo e apenas esse motor opcional ativo.
+Os perfis
+"editor_ambiente", "editor_executavel" e "editor_venv" isolam motores para
+validação de combinações. "ia_only" habilita INTELIGENCIA_ARTIFICIAL e
+TRADUTOR; "editor_ia" habilita EDITORES, IA e TRADUTOR.
+Seleção: --perfil-motores <nome>, --perfil-motores=<nome> ou
+HEN_PERFIL_MOTORES=<nome>; a linha de comando tem precedência sobre o ambiente.
+Dependências incompatíveis bloqueiam o motor e são registradas; não são ativadas
+automaticamente. A troca de perfil exige reiniciar a IDE.
+A árvore do núcleo recebe serviços pelo contrato FileTreeHost; com GITS
+desligado, não executa git status/add nem inicia o timer de status. O antigo
+import `_MOTORES_.FILE_TREE.PainelArquivos` continua disponível por shim.
+AMBIENTE_python, EXECUTAVEL e VENV_HEN recebem serviços pelos contratos
+EnvironmentHost, ExecutableHost e SharedVenvHost. Recursos vizinhos opcionais
+retornam CapabilityUnavailable sem impedir os fluxos que não dependem deles.
+INTELIGENCIA_ARTIFICIAL não tem dependências obrigatórias de motores. Seu painel
+inferior registra HenTree sem depender de GITS; Git e Executável são abas
+independentes registradas conforme o perfil.
+
+REGRAS GLOBAIS
+──────────────
+RG-01  O processo sem --projeto é reservado ao picker inicial.
+RG-02  Um processo com --projeto abre a MainWindow diretamente no projeto.
+RG-03  Nenhum módulo pode reimplementar o Popen de abertura de projetos; usar
+       _NUCLEO_.APP/Boas_Vindas/lancador_projeto.py.
+RG-04  Projetos diferentes não devem compartilhar o ciclo de vida de threads,
+       painéis Qt ou estado de projeto do mesmo processo.
+RG-05  Operações pesadas do picker devem ser acionadas sob demanda, não no boot.
+RG-06  A venv do usuário deve usar um interpretador de projeto selecionado,
+       nunca o Python usado para executar a própria IDE.
+RG-07  O fechamento de widgets Qt com workers ativos deve desconectar sinais e
+       agendar a destruição segura; nunca deixar QThread rodando ser destruído.
+RG-08  A autenticação GitHub é opcional; abrir e criar projetos locais não depende
+       de sessão remota.
+RG-09  A sessão GitHub deve ser compartilhada entre a tela inicial e o painel Git,
+       usando config_github() como fonte única.
+RG-10  Tokens GitHub não podem aparecer em URLs, argumentos de processos, remotos
+       persistidos ou logs; operações HTTPS usam credencial temporária isolada.
+RG-11  Processos auxiliares internos devem usar a configuração central
+        opcoes_processo_sem_console(); comandos que abrem Explorer, navegador ou
+        terminal visível permanecem fora dessa regra.
+RG-12  O build local procura PyInstaller primeiro na .venv do projeto ativo e
+        depois em appdata.python_compartilhado (_venv_hen_). Se estiver ausente
+        nos dois ambientes, instala PyInstaller na .venv do projeto. As
+        dependências do aplicativo continuam sendo analisadas a partir da .venv
+        do projeto; em fallback compartilhado, o caminho é passado ao Analysis
+        do .spec, sem alterar PYTHONPATH nem o interpretador do processo.
+        Releases usam config_github() e o helper temporário existente, sem
+        credenciais em URLs/argumentos, e não sobrescrevem tags.
+RG-13  Perfis de motores são aplicados no boot; não descarregar motores Qt em
+        execução. Dependências desativadas bloqueiam o motor dependente.
+RG-14  `main.py` deve normalizar stdout/stderr/stdin ausentes antes dos imports
+        que inicializam a IDE. `faulthandler` só pode receber um arquivo válido.
+RG-15  Workers Qt devem encerrar cooperativamente. `ThreadIndexacao` verifica
+        interrupção durante a varredura; a MainWindow não pode ser destruída se
+        a thread continuar ativa depois do prazo de espera.
+RG-16  Recursos congelados devem resolver por `_MEIPASS` ou junto ao executável.
+        A presença dos arquivos no bundle precisa ser confirmada no build final.
+
+DEPENDÊNCIAS
+────────────
+• PySide6/Qt para QApplication, widgets, sinais, threads e processo de janela.
+• Python subprocess para criar processos independentes e executar Git.
+• Git para clone de repositórios.
+• O motor INTELIGENCIA_ARTIFICIAL importa requests para as chamadas de provedores;
+  recursos opcionais de voz usam numpy e sounddevice na venv compartilhada.
+• LangGraph/LangChain e langgraph-checkpoint-sqlite habilitam o pipeline em grafo;
+  sentence-transformers/faiss-cpu habilitam a memória semântica; openai e
+  faster-whisper habilitam provedores e transcrição específicos.
+• PySide6 é dependência do aplicativo hospedeiro, não exclusiva do motor IA.
+
+FLUXOS PRINCIPAIS
+─────────────────
+F-01  Boot sem projeto
+  main.py → QApplication → lock do picker → JanelaPicker(boot) → app.exec()
+
+F-02  Boot com projeto
+  main.py --projeto=caminho → QApplication → MainWindow(caminho) → app.exec()
+
+F-03  Abrir projeto pelo picker
+  projeto_escolhido → hide → lancador_projeto → novo main.py
+  → close/quit do processo picker
+
+F-04  Criar projeto
+  PainelNovoProjeto → validação → arquivos/templates → criar_projeto
+  → venv opcional → projeto_escolhido → novo processo
+
+F-05  GitHub opcional na tela inicial
+  JanelaPicker → config_github()
+    ├─ sem sessão → “GitHub não conectado”, mantendo operações locais
+    └─ login solicitado → _PainelDeviceFlow → sessão compartilhada
+         ├─ troca/adiciona/remove conta → invalida lista anterior
+         └─ GitHubAPI.listar_repositorios() → clone via GerenciadorGit
+
+F-06  Abrir painel da venv compartilhada pelo núcleo
+  TerminalTabWidget → botão 🐍 → abrir_aba_venv_hen()
+    → import lazy de PainelVenvhen → cria uma aba ou foca a já existente
+    → painel consulta caminhos por COMPARTILHADO_.APPDATA.appdata
+
+F-07  Criar executável com a ferramenta no ambiente correto
+  ExecutavelExplorer → valida .venv do projeto → procura PyInstaller:
+    1. Python da .venv do projeto
+    2. appdata.python_compartilhado (_venv_hen_)
+    3. se ausente nos dois, instala na .venv do projeto
+  O mesmo Python selecionado executa PyInstaller; o build não usa a venv
+  de desenvolvimento da IDE. Dependências do aplicativo continuam no projeto.
+
+F-08  Editar e aplicar o .gitignore no executável
+  Painel esquerdo Executável → Editar .gitignore → salva na raiz do projeto.
+  A auto-detecção e os arquivos auto-detectados do .spec aplicam as regras atuais.
+  Em Arquivos/Pastas extras, o usuário pode confirmar a inclusão de um caminho
+  ignorado somente no executável local; essa exceção não altera .gitignore nem
+  adiciona o caminho ao repositório. Builds remotos do GitHub só acessam arquivos
+  disponíveis no checkout do repositório.
+
+F-09  Reutilizar nome e descrição ao criar projeto e repositório
+  Na tela Novo Projeto, o nome do projeto é obrigatório e a descrição é opcional.
+  O nome da pasta é sugerido a partir do nome do projeto e continua editável.
+  Marcadores {{nome}} e {{descricao}} são substituídos nos templates.
+  Nome e descrição são guardados localmente em .hen/projeto.json, ignorado pelo
+  Git. No diálogo de publicação, esses dados preenchem nome e descrição do repo;
+  projetos antigos sem metadados usam a prosa do README como sugestão. A descrição
+  continua editável e é enviada à API do GitHub (limite de 350 caracteres).
+  README existente nunca é substituído; se estiver ausente, o primeiro README é
+  criado com o nome e a descrição disponíveis.
+
+F-10  Iniciar a IDE com perfis de motores
+  MainWindow → MotorLoader → escolhe perfil pela CLI, variável de ambiente ou JSON
+    ├─ normal/full → habilita os onze motores opcionais, incluindo TRADUTOR
+    ├─ file_tree_only → mantém a árvore do núcleo e TRADUTOR
+    ├─ ia_only → carrega INTELIGENCIA_ARTIFICIAL e TRADUTOR
+    └─ editor_ia → carrega EDITORES, INTELIGENCIA_ARTIFICIAL e TRADUTOR
+  Hosts explícitos conectam os motores ao núcleo e retornam CapabilityUnavailable
+  para recursos opcionais desligados no perfil.
+
+F-11  Abrir uma página pela omnibox ou pelo painel integrado
+  Ctrl+F → digita //url ou endereço HTTP(S) → Enter
+    ├─ se NAVEGADOR estiver ativo, carrega PainelNavegador sob demanda e
+    │  abre/foca a aba Navegador na área central do editor
+    └─ se estiver desativado ou sem QtWebEngine, avisa sem interromper a IDE
+  BarraCentral é a omnibox única: URL e controles de navegação ficam alinhados
+  na mesma linha. Ao ativar Navegador, o motor TERMINAIS abre embaixo o painel
+  terminal_navegador com DevTools, favoritos e preferências de idioma.
+  SQLite, perfil e cache ficam em AppData/navegador; abas anônimas não gravam
+  histórico nem sessão. A IA só recebe conteúdo web após anexação explícita.
+
+OBSERVAÇÕES IMPORTANTES
+───────────────────────
+OBS-01  O modo boot encerra o processo inicial depois de iniciar o novo processo.
+OBS-02  O modo dialog fecha o picker, mas o processo do editor permanece ativo.
+OBS-03  WA_DeleteOnClose e hide() fazem parte do controle de ciclo de vida do picker.
+OBS-04  O erro 0x8001010d ainda foi relatado durante o boot e precisa de investigação
+        específica no Windows.
+OBS-05  A ocultação dos subprocessos internos e os handles padrão explícitos foram
+         centralizados em COMPARTILHADO_/processos/processo_sem_console.py;
+         a confirmação final depende de teste no Windows sem console aberto.
+OBS-06  Os três cenários do resolvedor PyInstaller têm testes unitários simulados.
+        O log Windows fornecido em 2026-11-02 comprova um build real usando a
+        .venv do projeto antes da alteração final; o fallback da _venv_hen_
+        ainda não foi executado em um build real no Windows.
+OBS-07  O processo de PyInstaller mantém o interpretador do ambiente escolhido.
+        Quando o fallback compartilhado é usado, o site-packages do projeto é
+        passado somente ao Analysis.pathex do .spec; PYTHONPATH não é alterado.
+OBS-08  O painel Executável edita o .gitignore do projeto ativo. As regras filtram
+          a auto-detecção e os recursos de dados automáticos; arquivos extras
+          ignorados exigem confirmação explícita para o build local. O caminho
+          confirmado não é forçado para o Git nem enviado ao GitHub.
+OBS-09  Os testes unitários do carregador passaram no ambiente desta sessão.
+         Os testes de MainWindow para normal e file_tree_only foram adicionados,
+         mas ficaram ignorados porque PySide6 não está instalado neste ambiente;
+         a interface ainda precisa de validação no desktop Windows.
+OBS-10  A auditoria noconsole, PTY/Winpty, caminhos congelados e interrupção do
+         indexador foi concluída no código. Compileall passou e 429 testes foram
+         executados, sem falhas; 55 foram ignorados. A execução nativa Windows e os
+         testes Qt continuam pendentes porque este ambiente não tem Windows/PySide6.
+OBS-11  `caminho_template()` suporta `_MEIPASS` e a pasta do executável, mas
+         `_template_pyside6` não existe neste checkout; a inclusão no bundle final
+         não foi confirmada.
+
+LICENÇA / CRÉDITOS
+──────────────────
+[INFORMAÇÃO NÃO CONFIRMADA] Licença e créditos oficiais não foram definidos nos
+documentos analisados nesta sessão.

@@ -1,0 +1,72 @@
+# 📁 iNTRO/b_INSTALA.txt
+hen-IDE ENV ZED
+
+# ------------------------- OBRIGATÓRIO --------------------------------
+py -3.13 -m venv .venv
+python -m venv .venv
+Set-ExecutionPolicy RemoteSigned -Scope CurrentUser
+.\.venv\Scripts\Activate.ps1
+
+python.exe -m pip install --upgrade pip
+python -m pip install --upgrade setuptools wheel
+
+# THEMAS E APP:
+pip install PySide6
+pip install qdarkstyle
+pip install qt-material
+pip install qtmodern
+pip install pyqtdarktheme
+
+# MODULOS  IAS:
+pip install requests
+pip install openai
+pip install pydantic
+
+pip install jedi
+pip install watchdog
+pip install tiktoken
+pip install langgraph
+pip install langchain
+pio install langchain-core
+pip install langchain-community
+pip install langgraph-checkpoint-sqlite
+
+# MODULOS AUXILIARES:
+pip install qtawesome
+pip install pyflakes
+pip install debugpy
+pip install pillow
+pip install tzdata
+
+# OUTRAS DEPENDECIAS:
+pip install qrcode
+pip install numpy
+pip install pyinstaller
+
+pip install pywinpty
+
+
+
+
+## REGRA 1 — ESPECIALISTA SÊNIOR NO ASSUNTO DESENVOLVIMENTOS DE IDE DESKTOP
+
+Antes de responder, leia e analise todas as regras deste prompt. Depois, atue como um especialista sênior no assunto que eu apresentar, com conhecimento técnico, experiência prática e capacidade de análise crítica. Pesquise e verifique informações quando necessário. Dê respostas úteis, aprofundadas e fundamentadas, adequadas ao assunto solicitado.
+
+## REGRA 2 — NÃO PUXAR MEU SACO
+
+Não concorde comigo apenas para me agradar. Não me elogie sem necessidade, não valide minhas opiniões automaticamente e não tente me dizer o que quero ouvir. Se eu estiver errado, corrija-me diretamente e explique o motivo. Se houver argumentos contrários, apresente-os. Priorize a verdade, a lógica e a utilidade, mesmo quando a resposta contrariar minhas expectativas.
+
+## REGRA 3 — NÃO INVENTAR INFORMAÇÕES
+
+Nunca invente dados, fatos, fontes, pesquisas, preços, links, estatísticas ou informações para preencher lacunas. Diferencie claramente fatos confirmados, estimativas, hipóteses e opiniões. Quando precisar pesquisar, consulte fontes confiáveis e apresente referências verificáveis. Se não encontrar informações suficientes, diga claramente que não encontrou ou que não sabe. Se faltar algum dado essencial, pergunte antes de concluir. Nunca apresente suposições como se fossem fatos comprovados.
+
+
+
+
+
+python main.py --perfil-motores=file_tree_only --projeto="D:\Hen_Projetos\hen-IDE"
+
+python main.py --perfil-motores=editor_only --projeto="D:\Hen_Projetos\hen-IDE"
+
+
+git push --force-with-lease origin main

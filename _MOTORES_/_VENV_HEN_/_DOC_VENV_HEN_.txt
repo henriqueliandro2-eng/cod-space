@@ -1,0 +1,200 @@
+# 📁 _MOTORES_/_VENV_HEN_/_DOC_VENV_HEN_.txt
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+hen IDE — Módulo _VENV_hen_
+Última atualização: 2026-11-02 (integração no TerminalTabWidget e fallback do PyInstaller)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+# OBJETIVO
+
+Prover e gerenciar o ambiente virtual isolado da hen IDE:
+  %APPDATA%\hen_basic_sandbox\_venv_hen_\  (código-fonte/sandbox no Windows)
+  %APPDATA%\hen_basic\_venv_hen_\          (executável no Windows)
+  <PASTA_APPDATA>/_venv_hen_/               (demais plataformas)
+
+Este é o ambiente compartilhado mantido pela IDE, separado de:
+  - .venv do projeto do usuário  → <projeto>\.venv\
+  - .venv da IDE em dev          → Editor_Terminal\.venv\
+
+Este é o ambiente opcional compartilhado da aplicação. Ele nunca é o
+interpretador usado por Run/Depurar para executar o código de um projeto:
+esse papel pertence exclusivamente a <projeto>/.venv/.
+
+Quando a .venv do projeto existe, Run e o terminal interativo usam o Python
+dela. Se a _venv_hen_ tiver a mesma versão major.minor, os pacotes de
+site-packages dela podem ser acrescentados como fallback de importação; o
+processo continua sendo executado pelo Python do projeto. Sem .venv do projeto,
+Run/Depurar não executam o código.
+
+─────────────────────────────────────────────────────────────────
+# PARA QUE SERVE
+
+1. TAREFAS GLOBAIS
+   A _venv_hen_ é o interpretador que executa os scripts em
+   %APPDATA%\hen\tarefas\ — scripts de automação pessoal do
+   usuário que rodam independente de qual projeto está aberto.
+
+2. PACOTES PESADOS OPCIONAIS — saíram do executável principal
+   O usuário instala via painel _venv_hen_ quando quiser a funcionalidade.
+   Pacotes com botão rápido e versão pinada (testada no ambiente de dev):
+     - sounddevice==0.5.5  → microfone do painel IAS
+     - numpy==2.4.6        → dependência do sounddevice
+     - pillow==12.2.0      → Images Explorer (converter, redimensionar, etc.)
+   O campo livre abaixo dos botões permite instalar qualquer outro pacote
+   sem versão pinada — sob responsabilidade do usuário.
+   Para projetos Python, esses módulos só podem ser usados como fallback de
+   importação compatível; dependências principais do projeto devem ficar na
+   .venv dele.
+
+3. FALLBACK DO PYINSTALLER NO BUILD LOCAL
+   Ordem obrigatória:
+     1. Procurar PyInstaller na .venv do projeto ativo.
+     2. Se faltar, procurar via appdata.python_compartilhado nesta _venv_hen_.
+     3. Se faltar nos dois ambientes, instalar PyInstaller e
+        pyinstaller-versionfile na .venv do projeto.
+
+   O build sempre executa PyInstaller pelo Python do ambiente onde a ferramenta
+   foi encontrada. A venv de desenvolvimento da IDE não participa da busca nem
+   é usada como fallback.
+
+   Se a ferramenta vier desta _venv_hen_, o processo continua usando o Python
+   compartilhado. O caminho site-packages da .venv do projeto é fornecido apenas
+   ao Analysis do .spec para empacotar as dependências do aplicativo; não é
+   colocado em PYTHONPATH nem usado para executar o PyInstaller.
+
+4. POR QUE A VENV COMPARTILHADA TEM PYTHON
+   Uma virtualenv é criada a partir de um Python já instalado e contém seu
+   próprio executável para instalar/gerenciar pacotes e executar as ferramentas
+   que pertencem a esse ambiente. Isso não autoriza usar esse executável para
+   Run/Depurar de projetos. Se o usuário não criar a _venv_hen_, projetos com
+   sua própria .venv continuam funcionando; ficam indisponíveis apenas os
+   recursos e pacotes opcionais que dependem do ambiente compartilhado.
+
+─────────────────────────────────────────────────────────────────
+# ARQUIVOS
+
+  _VENV_HEN_/__init__.py
+    Ponto de entrada do pacote. Exporta apenas o necessário.
+
+  _VENV_HEn_/painel.py
+    PainelVenvHen(QWidget) — painel visual com 3 estados:
+      "sem_venv"  → botão de criação + descrição do ambiente
+      "criando"   → barra de progresso indeterminada + log em tempo real
+      "pronto"    → versão Python, pacotes instalados, botões rápidos
+    Criação em 3 etapas via QProcess (sem bloquear a UI):
+      1. python -m venv %APPDATA%/hen/_venv_hen_/
+      2. pip install --upgrade pip setuptools wheel
+      3. (opcional) instalar lib extra solicitada pelo usuário
+    Signal: venv_criada() — emitido quando a criação termina com sucesso.
+
+─────────────────────────────────────────────────────────────────
+# COMO É ABERTO
+
+  _NUCLEO_/APP/terminal_tab_widget.py → botão 🐍 no canto superior direito
+    → abrir_aba_venv_hen()
+    → importa _MOTORES_._VENV_hen_.painel.PainelVenvhen
+    → abre como aba no TerminalTabWidget (singleton: foca se já aberta)
+    → cria o widget somente ao abrir; não cria a venv automaticamente
+
+─────────────────────────────────────────────────────────────────
+# CAMINHOS (via appdata — RG-14)
+
+  Nunca montar caminho na mão. Sempre usar:
+    appdata.venv_compartilhada       → pasta raiz da venv
+    appdata.python_compartilhado     → executável python dentro dela
+    appdata.venv_compartilhada_existe → bool — True se o .exe existe
+
+─────────────────────────────────────────────────────────────────
+# SINAIS / API PÚBLICA
+─────────────────────────────────────────────────────────────────
+
+  PainelVenvhen
+    [Signal] venv_criada = Signal()
+             Emitido ao término bem-sucedido da criação da _venv_hen_.
+             Conectado a: registro via registrar_abrir_venv() no startup.
+
+  hen_venv_guard.py
+    [Função] exigir_pacote(nome_import, nome_exibicao, nome_pip, parent) → bool
+             Verifica se pacote está instalado na _venv_hen_.
+             Se não: exibe QMessageBox com botão "Abrir _venv_hen_".
+    [Função] registrar_abrir_venv(callback)
+             Registry global chamado no startup de main_window.
+
+  API PÚBLICA:
+    TerminalTabWidget.abrir_aba_venv_hen()  — abre painel como aba (botão 🐍)
+
+
+# INTEGRAÇÕES
+
+  Consome:
+    COMPARTILHADO_.APPDATA.appdata → caminhos da venv (lazy import)
+    CONFIGURA_.gerenciador_tema    → cores do tema
+    LOG_.log                       → log.ok / log.aviso
+    COMPARTILHADO_.UTILITARIOS.icones → icone_tema()
+
+  É consumido por:
+    _NUCLEO_.APP.terminal_tab_widget → botão cobra + abrir_aba_venv_hen()
+    _MOTORES_.EXECUTAVEL.executavel_explorer
+      → consulta appdata.python_compartilhado como segunda opção do PyInstaller
+
+─────────────────────────────────────────────────────────────────
+# DECISÕES DE DESIGN
+
+  - QProcess (não QThread) para execução dos subprocessos pip/venv.
+    Motivo: pip em QThread exige piping manual de stdout; QProcess
+    tem readyReadStandardOutput nativo que alimenta o log em tempo real.
+
+  - Import lazy de _APPDATA_ dentro de cada função auxiliar.
+    Motivo: painel.py pode ser importado antes de appdata.inicializar()
+    no startup; import no topo causaria pasta não criada ainda.
+
+  - Pacotes sugeridos fixos em _PACOTES_SUGERIDOS (lista no topo do módulo).
+    Motivo: sem config externa — o usuário instala o que quiser via
+    campo livre; a lista é só um atalho para os casos mais comuns.
+
+  - Versões pinadas nos botões rápidos (ex: "sounddevice==0.5.5").
+    Motivo: garantir que o usuário instale exatamente a versão testada com
+    a hen IDE. O check de "já instalado" extrai o nome antes do "==" para
+    comparar corretamente com a saída do pip list.
+
+  - Usar PyInstaller da _venv_hen_ não instala dependências do aplicativo
+    neste ambiente. O build preserva o Python da ferramenta e aponta o
+    site-packages do projeto somente no Analysis do .spec.
+    Motivo: manter separados o ambiente da ferramenta e as dependências do app.
+
+─────────────────────────────────────────────────────────────────
+# VERSIONAMENTO DO PYTHON — MANUTENÇÃO FUTURA
+
+  PROBLEMA:
+    A _venv_hen_ é criada com o Python escolhido pelo usuário no momento
+    da criação. Versões diferentes do Python podem ser incompatíveis com
+    os pacotes pinados em _PACOTES_SUGERIDOS (ABI do C extension, wheel
+    diferente, etc.). Se o usuário atualizar o Python do sistema, a
+    _venv_hen_ fica desatualizada e pode quebrar silenciosamente.
+
+  QUANDO ATUALIZAR AS VERSÕES PINADAS:
+    Sempre que o Python mínimo suportado pela hen IDE mudar, revisar
+    _PACOTES_SUGERIDOS em painel.py e confirmar compatibilidade:
+      sounddevice — testar com o novo Python (C extension, PortAudio)
+      numpy       — wheel disponível para a nova versão
+      pillow      — wheel disponível para a nova versão
+    Confirmar as versões no ambiente de dev antes de pinar no código.
+
+  SINAIS DE QUE A _venv_hen_ ESTÁ DEFASADA:
+    - Botão de microfone falha mesmo com sounddevice "instalado"
+    - Images Explorer falha mesmo com pillow "instalado"
+    - pip list mostra pacotes, mas import falha (ABI incompatível)
+    - python.exe da venv não inicia (Python desinstalado do sistema)
+
+  AÇÃO NECESSÁRIA AO TROCAR A VERSÃO MÍNIMA DO PYTHON DA IDE:
+    1. Atualizar _PACOTES_SUGERIDOS em painel.py com as novas versões.
+    2. Documentar aqui as versões testadas e o Python correspondente.
+    3. Notificar usuários que já têm _venv_hen_ criada: a venv antiga
+       continua funcionando, mas recomenda-se recriar via botão "↺ Recriar"
+       para garantir compatibilidade com a nova versão pinada.
+    4. O botão "↺ Recriar" já existe no painel — não criar novo mecanismo.
+
+  VERSÕES ATUALMENTE PINADAS (testadas com Python 3.11 / 3.12 / 3.13):
+    sounddevice==0.5.5
+    numpy==2.4.6
+    pillow==12.2.0

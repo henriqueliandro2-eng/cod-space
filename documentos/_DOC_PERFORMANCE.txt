@@ -1,0 +1,389 @@
+# hen-basic/nucleo/_DOC_PERFORMANCE.txt
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  hen IDE — LOG DE PERFORMANCE
+  Última atualização: 2026-11-30 (auditoria noconsole, PTY e encerramento do indexador)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+ESTADO RÁPIDO — 2026-11-30
+──────────────────────────────────────────────────────────────────────
+picker boot              ✅ CÓDIGO streams protegidos antes dos imports; Windows pendente
+isolamento de projetos   ✅ OK     novo projeto inicia em novo processo
+workers Qt               ✅ CÓDIGO encerramento cooperativo; testes Qt pendentes
+erro Windows 0x8001010d  ⚠️ RISCO  ainda relatado no boot e não explicado
+subprocessos internos   ✅ CÓDIGO  stdio explícito e console oculto; Windows pendente
+PTY/Winpty               ✅ CÓDIGO erros de handles contidos; validação nativa pendente
+recurso congelado        ⚠️ ABERTO  `_template_pyside6` não existe neste checkout
+sticky visual            ✅ TESTADO nome correto; sem colapso para 4 px
+seleção                  ✅ TESTADO pico reportado: 190–280 ms → 24 ms;
+                                   edit_generation ficou 3→3
+cadência do arrasto      ⚠️ ABERTO  15–21 passos/s; antes 10–12
+custos residuais         ⚠️ ABERTO  CodeLens ~10 ms/paint; números ~7,8 ms;
+                                   linha do cursor ~9–10 ms/chamada
+filtro global autocomplete ⚠️ ABERTO ~4.200 chamadas/arrasto; ~7% do tempo
+console no executável    ⚠️ ABERTO  auditoria de código concluída; build Windows pendente
+
+ESTADO ATUAL DOS SUBSISTEMAS
+─────────────────────────────
+SUBSISTEMA                  STATUS    DETALHE
+──────────────────────────  ────────  ──────────────────────────────────────
+JanelaPicker                ✅ OK     sem threads pesadas no __init__
+Lançamento de projeto       ✅ OK     Popen centralizado no lançador
+Ciclo de vida Qt            ✅ OK     hide, WA_DeleteOnClose e closeEvent
+Threads de criação/clone   ⚠️ RISCO  fechamento depende do ciclo de vida Qt
+COM/Windows boot            ⚠️ RISCO  0x8001010d ainda observado
+Subprocessos auxiliares     ✅ CÓDIGO  stdio explícito + STARTUPINFO/SW_HIDE + CREATE_NO_WINDOW
+PTY/Winpty                  ✅ CÓDIGO  operações e encerramento toleram handles inválidos
+Indexador                   ✅ CÓDIGO  interrompe cooperativamente; janela aguarda até 1500 ms
+
+PRÓXIMAS ÁREAS A INVESTIGAR
+───────────────────────────
+ALTA PRIORIDADE:
+  • Identificar a origem exata do 0x8001010d depois do carregamento do tema e
+    antes da exibição completa do picker.
+MÉDIA PRIORIDADE:
+  • Executar teste no Windows abrindo recente, novo projeto e clone, verificando
+    a barra de tarefas e o encerramento do processo picker.
+  • Executar a IDE sem console aberto e testar autocomplete, venv, Git e debug.
+  • Acompanhar a cadência de 15–21 passos/s e os custos residuais de pintura/
+    eventos registrados abaixo; não há sonda de perfil ativa na execução.
+INVESTIGAR:
+  • Confirmar em ambiente com PySide6 que os workers terminam antes de o
+    QApplication encerrar e que a MainWindow permanece aberta quando necessário.
+  • Executar no Windows um build sem console, com PySide6/pywinpty, e confirmar
+    o bundle do recurso `_template_pyside6`.
+
+DECISÕES PENDENTES / EM DEBATE
+───────────────────────────────
+• [INFORMAÇÃO NÃO CONFIRMADA] Não foi decidido nesta sessão se o tratamento do
+  0x8001010d deve permanecer no VEH ou ser substituído por outra abordagem.
+
+REGRAS ESPECÍFICAS DE PERFORMANCE
+──────────────────────────────────
+P-01  O picker não deve carregar painéis pesados antes da escolha do usuário.
+P-02  A troca de projeto não deve reaproveitar o processo atual.
+P-03  Antes de encerrar o picker, ocultar a janela e desconectar sinais dos workers.
+P-04  QThread ainda em execução não pode ser destruído por atribuição direta ou
+      coleta de lixo; usar finished() e deleteLater().
+
+FILOSOFIA TÉCNICA
+─────────────────
+• Isolar recursos Qt por processo é preferível a desmontar e reconstruir todos
+  os painéis pesados durante a troca de projeto.
+• A UI inicial deve permanecer leve e carregar recursos sob demanda.
+• O encerramento deve ser explícito e ordenado: esconder, fechar, processar eventos
+  e só então sair do event loop do processo inicial.
+
+ÍNDICE DE SESSÕES
+─────────────────
+Sessão [INFORMAÇÃO NÃO CONFIRMADA] (2026-08-07): ciclo de vida do picker e isolamento
+Sessão [INFORMAÇÃO NÃO CONFIRMADA] (2026-08-11): centralização de subprocessos sem console
+Sessão 2026-10-24: sticky scroll, arrasto e auditoria estática de processos
+Sessão 2026-10-25: teste Windows, constantes permanentes e retirada da sonda
+Sessão 2026-11-30: blindagem de streams/processos, PTY/Winpty e indexador
+
+================================================================================
+SESSÃO [INFORMAÇÃO NÃO CONFIRMADA] — CICLO DE VIDA DO PICKER (2026-08-07)
+================================================================================
+
+SINTOMA REPORTADO PELO USUÁRIO
+────────────────────────────────
+"Janelas fantasma ou ícones presos na barra de tarefas permanecem abertos no
+fundo ao selecionar um projeto; também aparece às vezes 0x8001010d."
+
+1. janela_picker.py — CICLO DE VIDA DA JANELA
+────────────────────────────────────────────────
+PROBLEMA: o picker precisava desaparecer antes da abertura do processo seguinte
+e ser destruído pelo Qt ao fechar.
+SOLUÇÃO:
+  ANTES:
+      self._montar_ui()
+      self._restaurar_config()
+  DEPOIS:
+      self.setAttribute(Qt.WA_DeleteOnClose, True)
+      self._montar_ui()
+      self._restaurar_config()
+
+  ANTES:
+      self._salvar_config()
+      abrir_projeto_novo_processo(caminho)
+  DEPOIS:
+      self._salvar_config()
+      self.hide()
+      QApplication.processEvents()
+      abrir_projeto_novo_processo(caminho)
+
+2. lancador_projeto.py — PROCESSO INDEPENDENTE
+───────────────────────────────────────────────
+PROBLEMA: a abertura de projeto precisava ser centralizada e evitar compartilhamento
+desnecessário de handles.
+SOLUÇÃO:
+  ANTES:
+      subprocess.Popen(
+          [sys.executable, main_py, f"--projeto={caminho}"],
+          cwd=raiz,
+          creationflags=flags,
+      )
+  DEPOIS:
+      processo = subprocess.Popen(
+          [sys.executable, main_py, f"--projeto={caminho}"],
+          cwd=raiz,
+          creationflags=flags,
+          close_fds=True,
+      )
+
+3. main.py — ROTEAMENTO
+────────────────────────
+PROBLEMA: a arquitetura precisava distinguir explicitamente o processo picker do
+processo editor.
+SOLUÇÃO:
+  ANTES:
+      [INFORMAÇÃO NÃO CONFIRMADA] O trecho anterior completo não está disponível
+      nesta sessão de documentação.
+  DEPOIS:
+      if _projeto_arg:
+          janela = MainWindow(projeto_inicial=_projeto_arg)
+      else:
+          janela = JanelaPicker(modo="boot")
+
+ARQUIVOS MODIFICADOS — SESSÃO [INFORMAÇÃO NÃO CONFIRMADA]
+───────────────────────────────────────────────────────────
+hen-basic/_NUCLEO_.APP/Boas_Vindas/janela_picker.py
+hen-basic/_NUCLEO_.APP/Boas_Vindas/lancador_projeto.py
+hen-basic/main.py
+
+================================================================================
+SESSÃO [INFORMAÇÃO NÃO CONFIRMADA] — CENTRALIZAÇÃO DE SUBPROCESSOS SEM CONSOLE (2026-08-11)
+================================================================================
+
+SINTOMA REPORTADO PELO USUÁRIO
+────────────────────────────────
+"Se não tiver esse console aberto antes de inicializar, ela não presta."
+
+1. COMPARTILHADO_/processo_sem_console.py — CONFIGURAÇÃO UNIVERSAL
+───────────────────────────────────────────────────────────────────
+PROBLEMA: as chamadas de subprocesso tinham configurações repetidas ou usavam
+somente CREATE_NO_WINDOW, deixando pontos sem a proteção STARTUPINFO/SW_HIDE.
+SOLUÇÃO:
+  ANTES:
+      creationflags=subprocess.CREATE_NO_WINDOW
+  DEPOIS:
+      **opcoes_processo_sem_console()
+
+2. CONSUMIDORES INTERNOS — APLICAÇÃO DA CONFIGURAÇÃO
+────────────────────────────────────────────────────────
+PROBLEMA: autocomplete, venv, busca de Python, Git, diff, debug, atualização e
+versionamento iniciavam processos com regras diferentes.
+SOLUÇÃO:
+  ANTES:
+      subprocess.Popen(comando, ...)
+  DEPOIS:
+      subprocess.Popen(comando, ..., **opcoes_processo_sem_console())
+
+A função retorna STARTUPINFO/SW_HIDE e CREATE_NO_WINDOW no Windows e retorna
+opções vazias nas demais plataformas. Comandos que abrem Explorer, navegador ou
+terminal visível não foram incluídos porque a janela é intencional.
+
+ARQUIVOS MODIFICADOS — SESSÃO [INFORMAÇÃO NÃO CONFIRMADA]
+───────────────────────────────────────────────────────────
+hen-basic-ide/COMPARTILHADO_/processo_sem_console.py
+hen-basic-ide/COMPARTILHADO_/hen_migrador_venv.py
+hen-basic-ide/COMPARTILHADO_/hen_python_picker.py
+hen-basic-ide/COMPARTILHADO_/dialogo_update.py
+hen-basic-ide/COMPARTILHADO_/gerenciador_pacotes.py
+hen-basic-ide/COMPARTILHADO_/versionamento.py
+hen-basic-ide/_NUCLEO_.APP/Boas_Vindas/dialogo_novo_projeto.py
+hen-basic-ide/_NUCLEO_.APP/Boas_Vindas/lancador_projeto.py
+hen-basic-ide/_NUCLEO_.APP/main_window/workers.py
+hen-basic-ide/_MOTORES_.EDITORES/Autocomplete/autocomplete.py
+hen-basic-ide/_MOTORES_.EDITORES/Ui/diff_git_gutter.py
+hen-basic-ide/_MOTORES_/FileTree/_workers.py
+hen-basic-ide/_MOTORES_/FileTree/painel.py
+hen-basic-ide/_MOTORES_/Git/git_gerente.py
+hen-basic-ide/_MOTORES_.TERMINAIS/cliente_dap.py
+hen-basic-ide/_MOTORES_.TERMINAIS/Debug/cliente_dap.py
+hen-basic-ide/_MOTORES_.TERMINAIS/executavel_explorer.py
+
+================================================================================
+SESSÃO 2026-10-24 — STICKY SCROLL, ARRASTO E PROCESSOS
+================================================================================
+
+FATOS REPORTADOS NOS LOGS DO WINDOWS
+────────────────────────────────────
+• A rajada durou 21,236 s, com 89 passos de scroll; o perfil inclusivo durou
+  22,369 s.
+• _atualizar_selecao_tag/_definir_selecao_tag foi chamado 34 vezes e consumiu
+  cerca de 13,64 s inclusivos (máximo de 622 ms por chamada). Foram 3.991
+  chamadas a highlightBlock, cerca de 5,78 s inclusivos.
+• textChanged e contentsChanged ocorreram 3.991 vezes; contentsChange ocorreu
+  zero vezes, com zero caracteres adicionados/removidos e hash/tamanho/blocos
+  finais idênticos aos iniciais. O mesmo log registra 3.991 chamadas a
+  _marcar_edicao e a PainelOutline._agendar_atualizacao.
+• Os tempos são inclusivos: o tempo de highlightBlock está dentro do tempo de
+  definir_selecao_tag; a diferença restante não identifica sozinha os handlers
+  nem separa Python de layout/processamento interno do Qt.
+• Houve somente uma transição de visibilidade registrada, para visible=True; o
+  log não registra ocultação. A hipótese de que a pausa faça o sticky parecer
+  sumir continua hipótese, não confirmação.
+• O sticky scroll some durante alguns arrastos com autoscroll; a causa ainda não
+  foi confirmada.
+• O scroll avançou a cerca de 13–15 eventos/s nos trechos medidos.
+• Em um log anterior, a geração de edição aumentou enquanto hash e tamanho do
+  texto ficaram constantes. A inspeção localizou a conexão antiga em
+  textChanged; o filtro de geração por delta de caracteres foi aplicado, mas
+  ainda aguarda confirmação no Windows.
+• Um git.exe iniciou e encerrou durante uma rajada, mas o log de processos não
+  identifica sozinho o chamador.
+
+FATOS CONFIRMADOS NO CÓDIGO
+───────────────────────────
+• StickyScroll usa firstVisibleBlock(), recebe valueChanged da barra vertical e
+  também chama _atualizar() em cursorPositionChanged. updateRequest apenas
+  reposiciona o overlay.
+• _atualizar() percorre os blocos desde o início até, sem incluir, a primeira
+  linha visível; quando não encontra contexto, esconde o overlay. Esse caminho
+  não consulta seleção ativa nem posição do mouse.
+• Cada nova linha visível pode gerar uma varredura proporcional às linhas
+  anteriores e recriar os labels do overlay.
+• edit_generation é incrementado por document.contentsChange somente quando
+  charsRemoved ou charsAdded é maior que zero. _marcar_edicao continua ligado a
+  textChanged para preservar a leitura da linha, mas só atualiza o marcador se
+  contentsChange tiver sinalizado uma alteração textual real. O timer de
+  autosave também só reinicia com delta de caracteres; não se usa blockSignals.
+• Consumidores do editor incluídos no próximo perfil:
+  textChanged — _marcar_edicao (nos dois editores), _timer_lint.start (slot
+  nativo), BarraStatus._atualizar_texto, ValidadorImports._agendar,
+  PainelOutline._agendar_atualizacao, TabWidget._atualizar_titulo_por_editor e
+  _converter_preview_para_permanente, JanelaFlutuante._ao_texto_mudar e
+  _contar_evento do diagnóstico;
+  document.contentsChanged — _timer_rebuscar_inline.start (slot nativo) e
+  _contar_evento; o timeout do outline chama _rebuscar_inline_sem_args e
+  _rebuscar_inline;
+  document.contentsChange — _sinalizar_edicao_real, _ao_conteudo_alterado,
+  edit_changed_from_contents_change e _contar_mudanca_documento.
+  Os destinos diretos QTimer.start são slots nativos do Qt e não geram frames
+  Python para cronometrar; os eventos são contados e os callbacks Python de
+  timeout entram no perfil. Campos de busca e outros controles da interface não
+  pertencem ao documento do editor e ficam fora desta lista.
+• O resumo temporizado inclui os handlers capturados, chamadas, total e máximo;
+  os tempos são inclusivos. Agora também inclui eventFilter(Paint), usado pelo
+  overlay de CodeLens, e não corta a lista nos 20 handlers mais lentos.
+• selectionChanged reinicia um timer de 60 ms. O realce Python agora reprocessa
+  a diferença dos intervalos de seleção antigo/novo e as quatro bordas, agrupando
+  blocos adjacentes; cursorPositionChanged continua re-realçando só os blocos do
+  cursor anterior e atual. O perfil anterior confirmou o custo do caminho de
+  seleção; ainda falta medir o resultado depois da otimização no Windows. A
+  seleção visual e ExtraSelections não são alteradas por esse ajuste.
+• O diff gutter é agendado ao abrir arquivo e pelo sinal arquivo_salvo, com timer
+  single-shot de 350 ms. Uma atualização executa de 2 a 5 comandos Git
+  sequenciais, todos com opcoes_processo_sem_console(). Nenhuma ligação direta
+  entre o scroll e esse agendamento foi encontrada no código.
+• O auto-save reinicia um timer single-shot de 3 s somente após
+  document.contentsChange informar caracteres adicionados/removidos. Se o editor
+  ainda estiver modificado quando o timer expira, chama save_file(), que emite
+  arquivo_salvo e agenda o diff gutter. Um git.exe durante um arrasto longo ainda
+  pode coincidir com auto-save após edição real; isso não confirma o chamador do
+  processo observado.
+• Foram encontradas chamadas sem o helper em
+  _MOTORES_/Git/c__git_ui_projeto/_projeto.py (git describe, em
+  _ao_salvar quando não há VERSION) e no build_ci.py gerado por
+  _MOTORES_.EXECUTAVEL/release/gerador_workflow.py (version-file/PyInstaller; executado
+  no workflow de release, não no runtime normal da IDE).
+• Outros subprocessos sem o helper são lançadores intencionais de navegador/
+  Explorer/abridor do sistema: _MOTORES_/Git/a__git_ui_entrar.py
+  (start para abrir o navegador), _NUCLEO_.APP/main_window/mixin_projeto.py,
+  _MOTORES_/FileTree/painel.py, _MOTORES_.TERMINAIS/autocomplete_explorer.py e
+  _MOTORES_.TERMINAIS/Tarefas/tarefas_explorer.py.
+• QProcess não usa esse helper: há lançamentos em
+  _MOTORES_.EDITORES/Autocomplete/quick_fix.py e _MOTORES_.EDITORES/Mult_Linguas/Python/validador.py
+  (pip); COMPARTILHADO_/gerenciador_pacotes.py (instalar/listar/atualizar/remover
+  pacotes); e _MOTORES_.TERMINAIS/core.py, terminal_run.py, terminal_powershell.py e
+  Mult_Terminais/terminal_executor.py (terminais integrados). Nenhum os.system
+  foi encontrado. Essa auditoria não confirma qual processo causa janelas.
+
+ESTADO
+──────
+• Teste Windows reportado às 23:26: sticky com nome correto e sem colapso para
+  4 px; pico da seleção caiu de 190–280 ms para 24 ms e edit_generation ficou
+  em 3→3. A cadência observada continua aberta: 15–21 passos/s, ante 10–12.
+• Custos residuais reportados: CodeLens ~10 ms por paint, números de linha
+  ~7,8 ms, linha do cursor ~9–10 ms/chamada. O filtro global
+  `_FiltroTeclasGlobal.eventFilter` teve ~4.200 chamadas por arrasto (~7%).
+  Esses números permanecem como alvos abertos; não atribuem causa adicional.
+• A causa confirmada da janela “python” foi um QLabel sem pai combinado com
+  `setParent(None)`. Labels agora são criados com `QLabel(self)`; widgets filhos
+  não devem ser desanexados.
+• Sticky novo, cursor coalescido, cache CodeLens, seleção em lotes e os cinco
+  recursos avaliados permanecem ligados por constantes em
+  `CONFIGURA_/recursos_editor.py`.
+• O arquivo da sonda temporária de janela saiu da árvore do projeto e foi
+  preservado em `../archive/hen-basic-ide/`, fora da pasta da IDE.
+  `diagnostico_workers.py` permaneceu intacto: preserva edit_generation e estado
+  dos workers; `hen_workers.log` segue `logs.arquivos_ativos`.
+• O sintoma de console no executável ainda não foi confirmado após a auditoria.
+  As rotas internas foram revisadas e corrigidas; falta executar o build sem
+  console no Windows. Não atribuir a causa a um subprocesso específico sem evidência.
+
+SESSÃO 2026-10-25 — TESTE WINDOWS E LIMPEZA DA SONDA
+─────────────────────────────────────────────────────
+• Teste Windows reportado às 23:26 confirmou o nome do sticky e ausência de
+  colapso para 4 px.
+• O pico do trabalho de seleção caiu de 190–280 ms para 24 ms; `edit_generation`
+  ficou em 3→3. O realce Python reprocessa diferenças de intervalos, somente
+  blocos alterados e bordas; os lotes seguem ligados.
+• O StickyScroll usa timer single-shot de 16 ms; cursor coalescido e cache de
+  CodeLens permanecem ligados. `_atualizar_geometria_outline()` sai cedo quando
+  não existe `_outline`.
+• Cadência ainda aberta: 15–21 passos/s (antes 10–12). Custos ainda abertos:
+  CodeLens ~10 ms/paint, números de linha ~7,8 ms, linha do cursor ~9–10
+  ms/chamada e `_FiltroTeclasGlobal.eventFilter` ~4.200 chamadas por arrasto,
+  cerca de 7% do tempo.
+• A janela flutuante “python” vinha de QLabel sem pai e de `setParent(None)`;
+  labels agora são criados com pai (`QLabel(self)`). Não desanexar widgets filhos.
+• O arquivo da sonda temporária foi removido da árvore do aplicativo e
+  preservado fora dela em `../archive/hen-basic-ide/`.
+  `diagnostico_workers.py` não foi alterado; mantém estado dos workers e o log
+  separado segue `logs.arquivos_ativos`.
+• `git describe` está corrigido em `versionamento.py`; o console ainda pisca no
+  executável e outros lançadores sem o helper continuam em auditoria. A causa
+  do console não está confirmada.
+
+REGRAS DE ATUALIZAÇÃO
+─────────────────────
+• Cada sessão nova acrescenta uma seção ao final.
+• A numeração de fixes permanece contínua entre sessões.
+• Estado atual e próximas áreas são seções vivas.
+• Não repetir regras globais do _DOC_PROJETO.
+
+================================================================================
+SESSÃO 2026-11-30 — AUDITORIA DO EXECUTÁVEL WINDOWS SEM CONSOLE
+================================================================================
+
+ESCOPO
+──────
+Auditoria de streams no boot, subprocessos internos em `_NUCLEO_`, `_MOTORES_`,
+`COMPARTILHADO_` e `CONFIGURA_`, operações Winpty e encerramento de QThreads,
+além dos caminhos de recursos no modo congelado.
+
+RESULTADOS NO CÓDIGO
+────────────────────
+• `main.py` normaliza streams ausentes antes dos imports da IDE; `faulthandler`
+  recebe somente um handle válido.
+• O helper central define stdin/stdout/stderr explícitos e aplica no Windows
+  `STARTUPINFO/SW_HIDE` e `CREATE_NO_WINDOW`. Aberturas intencionais do Explorer
+  e do navegador não passam pela política de console oculto.
+• Winpty contém erros nativos em leitura, escrita, interrupção, resize e close;
+  a inicialização mantém fallback para QProcess.
+• `ThreadIndexacao` verifica interrupção, espera até 1500 ms e não usa
+  `terminate()`. A janela não é destruída enquanto a thread continuar ativa.
+• O template PySide6 procura no `_MEIPASS` ou ao lado do executável. O recurso
+  `_template_pyside6` não existe neste checkout, então a inclusão no bundle
+  precisa ser confirmada.
+
+VALIDAÇÃO
+─────────
+• `compileall` passou.
+• A suíte completa executou 429 testes sem falhas; 55 foram ignorados.
+• PySide6 e um ambiente Windows não estão disponíveis nesta execução. Testes
+  visuais/QThread e execução nativa do `.exe` continuam pendentes.
+• O relatório técnico, com os arquivos alterados por categoria, está em
+  `RESPOSTA_GEMINI.txt`.

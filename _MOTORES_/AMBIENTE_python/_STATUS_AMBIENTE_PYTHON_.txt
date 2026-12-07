@@ -1,0 +1,36 @@
+# AMBIENTE_python — estado atual
+
+Última atualização: 2026-12-01
+
+## Implementado
+
+- Chamadas internas a Python/pip definem stdin nulo ou captura explícita e usam
+  a política central de subprocessos sem console no Windows.
+- O picker e o gerenciador de pacotes recebem `EnvironmentHost`; não consultam
+  a `MainWindow` nem widgets irmãos por `window()`.
+- O núcleo fornece caminho do projeto, tema, seleção de interpretador, abertura
+  de arquivo e mensagens de status pelo contrato.
+- Abrir log de migração é opcional e retorna `CapabilityUnavailable` quando
+  TERMINAIS está desligado. A migração continua em worker do próprio motor.
+- A consulta da venv compartilhada retorna `CapabilityUnavailable` quando
+  VENV_HEN está desligado; a escolha de interpretadores e a instalação de
+  pacotes do projeto não dependem dessa consulta.
+- Gerar `requirements.txt` continua funcionando sem EDITORES; nesse caso, o
+  host informa que a abertura do arquivo não está disponível.
+- O migrador de `.venv` encaminha cada mensagem de progresso, saída pip e
+  resultado final pelo adaptador `_MOTORES_.AMBIENTE_python.traducao_saida`.
+  A preferência global `traducao_ativa=True` traduz as mensagens catalogadas;
+  com `False`, a saída original é preservada.
+- A tradução do AMBIENTE_python é executada pelo motor oficial
+  `_MOTORES_.TRADUTOR`; a integração não instala nem chama serviços externos.
+
+## A validar
+
+- Fluxos visuais do picker, migração e gerenciador de pacotes em desktop com
+  PySide6.
+- Migração real da venv do projeto no Windows.
+- Interface visual da migração com PySide6; o teste automatizado confirma que
+  todas as mensagens emitidas pelo worker passam pelo adaptador e que os modos
+  ligado/desligado mantêm o contrato.
+- A suíte desta sessão não consegue executar testes de janela porque PySide6 não
+  está instalado; os testes de contrato e lógica sem Qt foram executados.

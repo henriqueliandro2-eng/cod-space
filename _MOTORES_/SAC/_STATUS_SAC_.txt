@@ -1,0 +1,39 @@
+# Estado atual do SAC
+
+Última atualização: 2026-11-23
+
+## Implementado
+
+- Nome oficial: SAC — Sistema de Análise e Conhecimento.
+- Pacote atual: `_MOTORES_/SAC/`; módulos principais usam o prefixo `sac_`.
+- Dados do projeto em `.hen/sac/`; arquivos internos em `.hen/sac/_dados_/`.
+- Migração de `.hen/nucleo/` copia dados existentes sem apagar a origem nem
+  sobrescrever arquivos no destino; arquivos de credenciais e segredos são
+  ignorados.
+- Indexação AST incremental e diagnóstico estrutural sem IA.
+- Contexto persistente para IA, incluindo notas do projeto, alertas e histórico.
+- Atualização sob demanda de `.hen/sac/_DOC_PERFORMANCE.txt` a partir das notas;
+  o log também pode ser incluído nas chamadas de IA.
+- Documentação, README, estrutura para site e docstrings assistidos por IA.
+- Formatação de código e painéis de projeto/terminal disponíveis.
+- Adaptador da `MainWindow` presente em `_NUCLEO_/APP/sac_host_adapter.py`.
+- Aliases legados como `NucleoProjeto` e `PainelNucleoTerminal` ainda existem
+  para compatibilidade.
+
+## Pendências e limitações conhecidas
+
+- A aba “Documentos” do painel de terminal lista apenas `*.md`; arquivos
+  `.txt`, incluindo documentos gerados pelo SAC, não aparecem nessa aba.
+- O painel de terminal ainda contém cores CSS fixas em vez de seguir o tema da
+  IDE.
+- O grafo de dependências se concentra em Python; HTML, CSS, JavaScript e
+  TypeScript precisam de parsers próprios.
+- O SAC oferece `gerar_para_commit()` e o adaptador oferece
+  `notificar_commit()`, mas não foi encontrada neste workspace uma chamada que
+  conecte essa notificação ao fluxo de push do Git. A integração automática
+  antes do push continua sem confirmação.
+
+## Referência
+
+Use `_DOC_SAC.txt` para a arquitetura e os caminhos atuais. Este arquivo registra
+o que está implementado e as pendências verificadas no código atual.

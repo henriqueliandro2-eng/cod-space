@@ -1,0 +1,37 @@
+# _MOTORES_/TRADUTOR — status
+
+Atualizado em 2026-12-01.
+
+## Implementado
+
+- Motor oficial com ordem C0a → C2 → C1 → C0b → C3 → C4 e cache LRU 512.
+- Contexto opcional e preferência global ativa por padrão.
+- Persistência em `configurar.json`, notificação de componentes e botão PT-BR/EN.
+- Dados oficiais das cinco camadas em `_MOTORES_/TRADUTOR/_dados/`; o pacote
+  histórico `COMPARTILHADO_/TRADUZIR/` apenas reexporta API, tabelas e testes.
+- Restauração de `configurar.json` a partir de `CONFIGURA_/defaults/`.
+- Integrações em GITS, EXECUTAVEL, TERMINAIS, EDITORES e registros de crash/Qt.
+- Integração no AMBIENTE_python: progresso e saída pip da migração de venv
+  passam pelo adaptador e respeitam `traducao_ativa`.
+- Frases e padrões para rejeições/merge/progresso Git, PyInstaller e mensagens Qt.
+- Relatório de inventário, testes e lacunas em `RESPOSTA_GEMINI.txt`.
+
+## Dados e contagens
+
+Contagem atual das tabelas oficiais: C1 891 frases, C2 82 padrões e C3 2360
+entradas. As pontes históricas não mantêm cópias próprias.
+
+## Cobertura de proteção
+
+- `_Cofre` preserva flags de CLI, refs Git, hashes SHA de 7 a 40 caracteres e URLs.
+- `main` não é convertido em `principal`; testes cobrem o contexto GITS.
+- Testes cobrem Git `non-fast-forward`, `stale info`, merge incompleto e progresso
+  de objetos, além das mensagens EXE/COLLECT e de import oculto do PyInstaller.
+- Testes confirmam a saída do ambiente Python com a preferência ligada e desligada.
+
+## Limites conhecidos
+
+- Mensagens ainda não catalogadas de PyInstaller, Qt, bibliotecas e comandos Git
+  podem continuar no idioma original.
+- O painel geral de logs permanece técnico; a tradução adicional está limitada
+  a avisos Qt e exceções não tratadas.

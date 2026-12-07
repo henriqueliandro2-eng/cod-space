@@ -1,0 +1,43 @@
+Arquitetura modular do terminal PowerShell
+==========================================
+
+Arquivos
+-------
+- __init__.py: exporta a API pública do pacote, incluindo PowerShellTerminalWidget.
+- _shared.py: imports, constantes, expressões regulares e helpers compartilhados,
+  incluindo as cores e o parser ANSI.
+- widget.py: declara PowerShellTerminalWidget, seus sinais, inicialização e
+  montagem/estilo da interface. Compõe os mixins abaixo.
+- session.py: inicia e encerra o backend, conecta QProcess, faz polling do PTY,
+  gerencia watchdog, fallback sem TTY e redimensionamento.
+- commands.py: envia comandos e configura o shell para o projeto, incluindo
+  ambiente Python/.venv, encoding UTF-8 e apresentação do cabeçalho/prompt.
+- output.py: consome saída do processo, reconhece setup/prompt e instalações,
+  traduz texto e renderiza ANSI, controles de cursor e links no QTextEdit.
+- input.py: trata eventos Qt, teclas/atalhos, menu de contexto, busca e
+  autocomplete de arquivos e módulos.
+- servers.py: detecta servidores locais, persiste o rastreamento e oferece ações
+  para encerrar processos/portas.
+
+Fluxo de execução
+-----------------
+PowerShellTerminalWidget monta a interface e inicia SessionMixin. O backend PTY
+entrega bytes que são decodificados e encaminhados aos métodos de saída; estes
+processam sentinelas/prompt e atualizam o QTextEdit com formatação ANSI. Eventos
+de teclado são tratados por InputMixin e enviados como comandos ou bytes de
+teclas ao backend. CommandsMixin prepara diretório, ambiente e encoding no
+início ou ao trocar de projeto. A saída também alimenta o rastreamento de
+pacotes e servidores.
+
+Onde alterar
+------------
+- Cores, padrões ANSI e regex compartilhadas: _shared.py.
+- Setup do projeto, .venv e comandos enviados: commands.py.
+- Inicialização do WinPTY/QProcess, fallback, watchdog e encerramento: session.py.
+- Decodificação, renderização, limpeza e links de saída: output.py.
+- Atalhos, interação, busca e autocomplete: input.py.
+- Rastreamento e encerramento de servidores: servers.py.
+- Layout, sinais e composição do widget: widget.py.
+- Imports antigos devem continuar usando
+  _MOTORES_.TERMINAIS.terminal_powershell; esse módulo é a fachada de
+  compatibilidade para o pacote.

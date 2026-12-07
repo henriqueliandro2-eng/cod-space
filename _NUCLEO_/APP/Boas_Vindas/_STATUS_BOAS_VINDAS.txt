@@ -1,0 +1,77 @@
+# 📁 _NUCLEO_.APP/Boas_Vindas/_STATUS_BOAS_VINDAS.txt
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  BOAS_VINDAS — STATUS DO MÓDULO
+  Última atualização: 2026-11-11 (metadados do projeto e sugestão do diretório)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+IMPLEMENTADO  ✅
+────────────────
+• JanelaPicker leve para boot sem projeto e para diálogo de troca dentro do editor.
+• No boot, o projeto escolhido é aberto pela MainWindow no mesmo processo do
+  picker; o lançador separado fica reservado para abrir outra janela/projeto.
+• Operações pesadas do picker são acionadas por ação explícita do usuário.
+• Busca de interpretadores Python, criação de venv e clone Git usam workers separados.
+• Criação de projeto usa nome obrigatório, descrição opcional e sugere o diretório
+  pelo nome do projeto; o diretório pode ser personalizado.
+• Templates substituem {{nome}} e {{descricao}} e os metadados são salvos em
+  .hen/projeto.json para uso posterior na publicação do GitHub.
+• A estrutura de arquivos e pastas do template é editável e não cria README por
+  conta própria; um README já configurado no template é criado normalmente.
+• Encerramento da janela usa WA_DeleteOnClose, hide() imediato e closeEvent() para
+  desconectar sinais e agendar destruição segura de threads Qt.
+• Coluna central do GitHub exibe o estado da conta e oferece login opcional pelo
+  Device Flow compartilhado do módulo Git.
+• Contas salvas podem ser trocadas, adicionadas ou desconectadas sem apagar as
+  demais contas; a lista de repositórios é reiniciada ao mudar de sessão.
+• Clone iniciado pela tela de boas-vindas usa o serviço seguro compartilhado do
+  Git, preservando a URL normal e removendo a credencial temporária ao terminar.
+
+EM DESENVOLVIMENTO  ⏳
+───────────────────────
+• (nenhum item de implementação registrado nesta documentação)
+
+PENDENTE / PRÓXIMA ORDEM  🔲
+─────────────────────────────
+1. Investigar o relato de 0x8001010d ainda observado durante o boot, após o carregamento
+   do tema, conforme CONTEXTO.txt.
+2. Validar em Windows que o picker desaparece sem deixar ícone ou janela fantasma.
+3. Investigar o botão de conexão do GitHub: duas contas aparecem na tela, mas nenhuma
+   conclui a conexão. A causa ainda não foi identificada; analisar com o log que será
+   enviado pelo usuário.
+4. Dar mais destaque à ação “Novo Projeto” na página inicial, aumentando o texto e/ou
+   aplicando um fundo ou estilo de botão mais visível.
+5. Corrigir o salvamento dos templates: salvar não deve acrescentar “README.txt” por
+   conta própria nem recriar itens que o usuário apagou. Investigar onde os templates
+   ficam persistidos e de onde vêm os arquivos adicionados por padrão (referência:
+   COMPARTILHADO_/APPDATA/_DOC_APPDATA_.txt).
+6. Investigar a criação automática de “.gitignore”: no projeto criado apareceram
+   “.gitignore” e “.gitignore.py”. Localizar todos os pontos que geram esse arquivo,
+   inclusive ao criar projeto e repositório no GitHub, consultando
+   _MOTORES_/GITS/_DOC_GIT.txt. Se já houver um “.gitignore” criado pelo usuário, ele
+   deve ser preservado sem duplicação ou sobrescrita; só criar um padrão se não existir.
+
+PROBLEMAS CONHECIDOS  ⚠️
+──────────────────────────
+• O erro Windows 0x8001010d ainda foi relatado no boot, embora a aplicação continue
+  funcionando; a causa específica deste caso permanece em investigação.
+
+REGRAS CRÍTICAS DESTE MÓDULO
+─────────────────────────────
+• Não iniciar threads pesadas no __init__ de JanelaPicker; ações de rede, clone e
+  descoberta de Python só podem começar após ação explícita do usuário.
+• No boot, não relançar a IDE para abrir o primeiro projeto: emitir o caminho
+  para main.py e trocar o picker pela MainWindow no mesmo processo.
+• Dentro de uma IDE já aberta, abrir outro projeto em nova janela usa
+  exclusivamente abrir_projeto_novo_processo().
+• Ao trocar de projeto, ocultar o picker antes de iniciar o novo processo e preservar
+  o fechamento seguro das threads no closeEvent().
+
+--- 2026-08-07 Sessão [INFORMAÇÃO NÃO CONFIRMADA]: arquitetura de abertura ---
+✅ janela_picker.py: fluxo boot/dialog, ciclo de vida e abertura inicial no mesmo processo
+✅ lancador_projeto.py: lançamento único de processos documentado
+✅ dialogo_novo_projeto.py: criação, templates, venv e workers documentados
+
+--- 2026-08-07 Sessão [INFORMAÇÃO NÃO CONFIRMADA]: integração GitHub na tela inicial ---
+✅ janela_picker.py: estado da conta, Device Flow compartilhado e menu de contas
+✅ janela_picker.py: lista de repositórios reiniciada após login, troca ou logout
+✅ dialogo_novo_projeto.py: clone encaminhado ao serviço Git seguro compartilhado

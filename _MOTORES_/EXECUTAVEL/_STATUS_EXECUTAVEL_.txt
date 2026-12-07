@@ -1,0 +1,166 @@
+# _MOTORES_.EXECUTAVEL — estado atual
+
+Última atualização: 2026-12-01
+
+## VERSION e releases centralizados (2026-12-01)
+
+- O executável local lê `VERSION` do código ou do bundle congelado; a configuração
+  Local/Release usa o módulo compartilhado para normalizar e sincronizar a versão.
+- Os builds PyInstaller local e remoto incluem `VERSION` dentro do executável.
+- O release valida a versão SemVer, prepara `VERSION` junto aos arquivos da release,
+  cria o commit `release: vX.Y.Z` e envia branch/tag anotada com `--follow-tags`.
+  Primeiro envia a branch sem tags; após o envio/rebase, envia a tag anotada com
+  `--follow-tags`, evitando publicar uma tag apontando para o commit anterior ao rebase.
+  A thread verifica se uma versão mais alta apareceu antes de publicar.
+- O atualizador escolhe a maior release estável válida e compara SemVer
+  numericamente, em vez de comparar strings.
+
+## Verificação da alteração
+
+- `python -m compileall -q _NUCLEO_ _MOTORES_ COMPARTILHADO_ CONFIGURA_ LOG_ tests`
+  passou.
+- `python -m unittest discover -s tests -v`: 472 testes executados, 415 passaram,
+  57 foram ignorados e nenhum falhou.
+- A janela Qt e a publicação contra um repositório real não foram testadas neste
+  ambiente; PySide6 não está instalado e nenhuma operação remota foi executada.
+
+## Auditoria sem console
+
+- Chamadas de build e consulta da venv declaram stdin/stdout/stderr e usam a
+  política central; o workflow gerado protege streams ausentes e não abre
+  janelas de console no Windows.
+- O caminho do template reconhece `_MEIPASS` e a pasta do executável. A presença
+  do recurso no bundle depende de `_template_pyside6`, que não está neste checkout.
+
+## Integração por contrato
+
+- `ExecutavelExplorer` e `PainelExecutavel` recebem `ExecutableHost` para
+  consultar projeto e tema e apresentar status.
+- A execução de processos de build passa pelo host; sem TERMINAIS, o resultado
+  é `CapabilityUnavailable` em vez de uma chamada direta à janela.
+- O motor não importa GITS para publicar release. O host coordena consultas Git
+  e operações autenticadas; tokens não são entregues ao motor EXECUTAVEL.
+- Para release externo, o host valida os escopos `repo`/`workflow`, cria/confere
+  o destino público e grava `RELEASE_EXTERN_TOKEN` cifrado no repositório de código.
+- A consulta de Python da venv compartilhada é opcional. Se VENV_HEn estiver
+  desligado, o build continua usando a venv do projeto.
+- O painel legado `painel_venv_hen.py`, sem referências de uso na árvore
+  examinada, também consulta tema e caminho por `ExecutableHost`.
+
+## A validar
+
+- Teste visual do painel e execução de build local no desktop com PySide6.
+- Release real no GitHub; os testes desta sessão cobrem a fronteira host e a
+  remoção do token das URLs apresentadas, não fazem publicação externa.
+
+## Tema dos botões
+
+- Os botões inferiores de Executável local, Release no GitHub e Atualizar
+  aplicam fundo, texto, borda e seleção da paleta ativa no início e em cada
+  atualização de tema.
+- Os botões da barra superior do Explorer (Auto-detectar, Salvar, Copiar,
+  Limpar configuração, Criar executável/Enviar release e Parar) recebem estilos
+  por função a partir dos tokens do tema, sem depender das cores escuras fixas.
+- `tests/test_lifecycle_theme_regressions.py` verifica a paleta clara na barra
+  do Explorer; `tests/test_executable_theme.py` verifica os três botões inferiores.
+
+## Implementado
+
+- Configuração Local em `.hen/executavel/executavel.json` e configuração de
+  Release em `.hen/release/release.json`, sem compartilhar campos ou requisitos
+  ao alternar entre os modos.
+- Aba Executável no painel inferior e abertura/reutilização do Explorer central.
+- Análise de dependências, imports, estrutura e dados do projeto.
+- Build local reaproveita PyInstaller da `.venv` do projeto ou do Python da IDE;
+  instala na `.venv` do projeto somente se não estiver em nenhum dos dois.
+- Workflow GitHub Actions e `.hen/release/build_ci.py` autônomo gerados no projeto.
+- A etapa de publicação mantém `repository` dentro de `with` no Release externo;
+  testes verificam a indentação e usam `yaml.safe_load` quando PyYAML está instalado.
+- O README local é atualizado antes do commit da tag com uma seção idempotente
+  delimitada por `HEN-RELEASE-LINKS`; ela contém Releases/latest, executável,
+  fonte ZIP e fonte TAR.GZ para a tag e o repositório de destino.
+- No Release externo, o workflow atualiza o README público depois da publicação
+  e faz commit/push com `RELEASE_EXTERN_TOKEN`; a seção preserva o restante do
+  README e também é criada com título quando o arquivo não existe.
+- O helper `atualizar_readme.py` acompanha os arquivos do release. Nome de
+  artefato, workflow e link usam a mesma normalização para manter o download
+  apontado ao executável publicado.
+- Antes de publicar a branch, `ProcessoReleaseThread` busca `origin/<branch>`.
+  Se o push for rejeitado por divergência, tenta `pull --rebase --autostash` e
+  repete o push uma vez; primeiro envio sem branch remota continua permitido.
+- Se o rebase falhar, ele é abortado sem force-push; a mensagem orienta usar
+  Git → GitHub → Baixar. Os arquivos de `.hen/release/` e do workflow ficam no
+  estado local. Após rebase bem-sucedido, a tag local acompanha o novo HEAD; o
+  envio remoto da tag continua sem força e não sobrescreve tags existentes.
+- A thread de release sempre emite o resultado em `finally`. Os finalizadores
+  do Explorer e do painel Git reabilitam botões, limpam o estado da operação e
+  restauram o cursor também após falhas e cancelamento.
+- O Local usa `.hen/executavel/requirements.txt`; o Release usa apenas
+  `.hen/release/release.json` e `.hen/release/requirements.txt`, inclusive para
+  instalação e metadados no CI.
+- A auto-detecção fica disponível nos modos Local e Release e roda em worker
+  com atualizações de etapa, sem bloquear a UI. Cada modo salva sua árvore,
+  análise automática e `requirements.txt` dentro da própria pasta `.hen`.
+- No Release, os requirements combinam o `pip freeze` da venv do projeto com as
+  dependências declaradas na raiz. Assim, pacotes instalados como PySide6 entram
+  mesmo quando não aparecem no `requirements.txt` da raiz.
+- A análise de imports e dados obedece somente ao `.gitignore`; a lista manual
+  de submódulos também pode receber um pacote escolhendo sua pasta na raiz.
+- A geração/varredura de recursos do `.spec` roda em worker e informa progresso.
+- Itens extras ignorados ou acima de 50 MB pedem confirmação antes de salvar ou
+  iniciar build. A exceção do `.gitignore` vale para o build local; Release
+  remoto recusa itens ignorados sem forçá-los para o Git.
+- Release usa `config_github()` e `GerenciadorGit.executar_autenticado()`.
+- Painel preenche versão inicial pela raiz `VERSION` e oferece release em
+  repositório público separado, mantendo o checkout e o workflow no remoto privado.
+- `VERSION` é a fonte canônica gravada nos JSONs Local e Release; o campo
+  Versão é somente leitura e os inputs básicos têm altura mínima de 30 px.
+- Há um único botão **Atualizar**, na barra inferior esquerda do painel lateral.
+  Ele sincroniza Nome/versão do modo ativo, recalcula slugs automáticos e a
+  pasta irmã externa, e recarrega requirements e árvore diretamente do projeto.
+- Save, build e release sincronizam os metadados antes de iniciar suas etapas;
+  o nome salvo é o usado pelo `.spec`, workflow e confirmação de release.
+- Pasta `<repo>-release` recebe somente README quando ainda não existir; não
+  copia código e não sobrescreve origin/histórico existentes.
+- Secret do Actions é cifrado com PyNaCl antes do envio; a confirmação alerta
+  sobre os escopos amplos do token atual, incluindo `delete_repo`.
+- Gravação do JSON cria o diretório pai, cancelamento durante `.spec` impede
+  PyInstaller, e Local/Release mantêm workpaths separados em `.hen/`.
+- Operações de release não colocam token em URL/argumentos, não usam force-push
+  e recusam sobrescrever tags existentes.
+- O preflight consulta `X-OAuth-Scopes` antes de publicar e mostra o guia de
+  token com as permissões faltantes e atalho para Git → Conta.
+- `tests/test_executable_sync_ui.py` cobre a sincronização de nome, `VERSION`,
+  slug, pasta irmã e recarga da árvore; os testes de widgets foram ignorados
+  neste ambiente sem PySide6.
+- `tests/test_auto_deteccao.py` valida o fluxo de Release com dependências
+  congeladas, pacote PySide6 ausente do requirements da raiz, assets e
+  preservação do isolamento Local/Release. `tests/test_executable_actions.py`
+  valida a posição única de Atualizar e a ação Auto-detectar nos dois modos.
+- `tests/test_processo_release_resiliencia.py` reproduz divergência com
+  repositórios Git temporários, valida rebase/autostash, aborto com preservação
+  dos arquivos, atualização do README antes de preparar o commit e a limpeza
+  final da UI.
+- `tests/test_readme_release_links.py` valida os quatro links, criação do
+  README, preservação de conteúdo, CRLF e idempotência; `test_executable_metadata`
+  valida checkout público e atualização do README após a publicação externa.
+- Validação integrada: `compileall` sem erros; suíte completa com 403 testes,
+  351 aprovados e 52 ignorados por ausência de PySide6.
+- O painel Executável e o Explorer reaplicam cores do tema ativo; checkboxes têm
+  indicador contrastado em estados normal, hover e marcado.
+
+## A validar
+
+- Build local completo no Windows, incluindo PyInstaller e version resource.
+- Release de teste em repositório GitHub com sessão real da IDE.
+- Renovar a sessão GitHub para obter o escopo `workflow` e testar release externo
+  em repositório público descartável, mantendo o código privado.
+- Build no Actions para projeto com dependências específicas do Windows.
+- Teste visual no Windows da confirmação de inclusão de arquivos ignorados.
+- Release remoto em conta GitHub real após validar as permissões do token.
+
+## Limites
+
+- O build local produz o formato do sistema operacional onde a IDE está rodando.
+- O workflow gerado atualmente produz release Windows.
+- Projetos precisam ter uma `.venv` própria para build/release.

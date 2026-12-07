@@ -1,0 +1,224 @@
+Reorganização da arquitetura da hen IDE.
+
+A raiz do projeto deverá seguir esta organização:
+
+```text
+hen-basic-ide/
+├── main.py      # app principal
+├── _NUCLEO_/    # cerebro
+├── _MOTORES_/   # modulos reutilizados controlado por contratos
+├── COMPARTILHADO_/
+├── CONFIGURA_/  # todos os hardcods, configurações, temas etc...
+├── MIDIAS_/     # imagens, audio etc...
+├── LOG_/        
+├── documentos/  # documentação do projeto em geral...
+└── tests/       # pasta de testar codigos da Replit    
+```
+
+### 2. _NUCLEO_ — núcleo da IDE
+
+O núcleo deve controlar a aplicação e fornecer a infraestrutura necessária aos motores.
+
+Responsabilidades previstas:
+- Inicialização e ciclo de vida da aplicação.
+- Janela principal e organização geral da interface.
+- Gerenciamento do carregamento e da disponibilidade dos motores.
+- Contratos e interfaces de comunicação entre núcleo e motores.
+- Gerenciamento das threads e tarefas compartilhadas, quando aplicável.
+- Integração dos componentes à interface principal.
+
+Não transforme o núcleo em um depósito de todas as funcionalidades. O editor, o terminal e os demais componentes continuam sendo motores independentes.
+
+### 3. _MOTORES_ — módulos funcionais
+
+Os componentes funcionais devem ficar organizados dentro de `_MOTORES_`, em subpastas próprias.
+
+Identifique e organize, conforme o código existente:
+- Editor.
+- File Tree.
+- Chat de IA e painéis associados.
+- Terminais.
+- Git/GitHub.
+- Busca.
+- Executável.
+- Outros componentes que encontrar.
+
+Não invente módulos que não existem. Identifique também os componentes incompletos e suas dependências.
+
+### 4. Pastas compartilhadas e configurações
+
+Analise o conteúdo real de cada pasta antes de decidir sua localização.
+
+- `COMPARTILHADO_`: .
+- `CONFIGURA_`: configurações, preferências, atalhos, temas e recursos relacionados. Preserve os caminhos e os nomes esperados pelo código ou atualize todas as referências necessárias.
+- `MIDIAS_`: recursos visuais e arquivos de mídia.
+- `LOG_`: logs da aplicação.
+- `documentos`: documentação técnica e relatórios.
+- `tests/`: testes automatizados e testes de isolamento dos motores.
+
+Se uma pasta existente tiver outra responsabilidade, explique antes de movê-la.
+
+### 5. Regras obrigatórias
+
+1. Faça um inventário completo dos arquivos Python, identificando imports internos, dependências circulares, caminhos relativos, carregamento dinâmico, referências a arquivos JSON e recursos.
+2. Identifique o ponto de entrada real da IDE e todas as dependências da janela principal.
+3. Não presuma que um componente é independente apenas porque está em uma pasta própria.
+4. O núcleo deve continuar funcionando quando um motor opcional estiver ausente.
+5. Um motor não deve acessar diretamente objetos internos de outro motor sem uma interface ou contrato definido.
+6. Não crie um barramento universal de eventos, gerenciadores ou camadas abstratas sem necessidade comprovada.
+7. Preserve as funcionalidades existentes. Não remova recursos para facilitar a reorganização.
+8. Não faça renomeações cosméticas em constantes, classes, funções ou variáveis que não sejam necessárias para a migração.
+9. Não apague arquivos de diagnóstico, logs, testes ou documentos sem verificar sua finalidade e suas dependências.
+10. Não copie código de versões antigas por cima de versões atuais sem comparar as diferenças.
+11. Atualize os imports e caminhos afetados pela reorganização.
+12. Não declare sucesso sem executar os testes possíveis e informar as limitações.
+
+### 6. Editor independente
+
+Quero que o editor possa ser testado sem depender obrigatoriamente da janela principal completa da IDE.
+
+Investigue as dependências do editor e defina contratos claros para os recursos que ele recebe do núcleo.
+
+Por exemplo, se o editor precisar consultar o texto ativo para uma funcionalidade, essa consulta deverá ter um comportamento definido quando não houver editor ou contexto disponível.
+
+Isso não significa substituir indiscriminadamente todos os acessos por `None`. Defina o contrato correto para cada operação e trate a ausência de dependências nos pontos necessários.
+
+Crie um teste de isolamento realista para verificar quais dependências ainda impedem a execução independente do editor.
+
+### 7. Threads e tarefas
+
+Determine quais threads pertencem exclusivamente a um motor e quais são compartilhadas.
+
+As tarefas compartilhadas podem ser administradas pela infraestrutura do núcleo. As tarefas específicas podem continuar dentro de seus respectivos motores.
+
+Verifique o encerramento correto de threads, sinais, timers e recursos quando um componente for desativado. Não implemente descarregamento dinâmico em tempo de execução sem avaliar seus riscos.
+
+### 8. Método de execução
+
+Trabalhe em etapas:
+
+**ETAPA A — Diagnóstico**
+- Examine o projeto completo.
+- Liste os componentes existentes.
+- Mapeie imports e dependências.
+- Identifique riscos e conflitos.
+- Apresente a árvore de diretórios proposta e um plano de migração arquivo por arquivo.
+
+**ETAPA B — Reorganização**
+Após concluir o diagnóstico, reorganize os arquivos e atualize as referências necessárias. Preserve os arquivos originais em um backup seguro ou utilize o mecanismo de versionamento disponível.
+
+**ETAPA C — Validação**
+- Verifique os imports.
+- Execute os testes existentes.
+- Teste a inicialização da IDE.
+- Teste as principais funcionalidades.
+- Execute o teste de isolamento do editor.
+- Registre os erros encontrados, sem ocultá-los.
+
+**ETAPA D — Relatório**
+Informe:
+- A estrutura final.
+- Os arquivos movidos, criados, alterados e removidos.
+- As dependências que foram corrigidas.
+- Os testes executados e seus resultados.
+- Os problemas ainda pendentes.
+- Os comandos exatos para iniciar a IDE e executar os testes.
+
+### PRIMEIRA AÇÃO
+
+Comece pela ETAPA A. Analise o projeto real disponível nesta Replit e apresente o diagnóstico e o plano antes de alterar arquivos.
+
+Não quero apenas uma árvore de pastas bonita. Quero uma arquitetura coerente com o código existente, que preserve a hen IDE e permita desenvolver e testar os motores separadamente.
+
+A verificação estática detectou que a atualização automática de caminhos também atingiu alguns nomes de constantes que continham os mesmos trechos. Parei antes de testar a aplicação; vou corrigir esses casos e revalidar os 262 módulos antes de continuar.
+
+
+122 ações
+A estrutura já foi movida e os primeiros testes passaram; também acrescentei um teste de isolamento do editor e um ponto de carregamento opcional para o painel Git. Agora estou conferindo imports e caminhos dinâmicos, além dos limites de validação impostos pelas dependências ausentes neste ambiente.
+
+
+30 ações
+Reorganização concluída
+Apliquei a nova estrutura em hen-basic-ide/: a composição da aplicação e os contratos estão em _NUCLEO_/; os recursos de edição, busca, árvore, Git, terminal, execução e ambiente Python estão em _MOTORES_/; serviços compartilhados foram separados em COMPARTILHADO_/; documentação foi preservada em _DOCS_/; e os padrões de temas, dicionários e fontes foram encaminhados para CONFIGURA_/defaults/ e MIDIAS_/.
+
+Também atualizei os imports e carregadores dinâmicos. O editor usa o host injetado para abrir, executar e depurar arquivos, sem procurar métodos pela hierarquia de janelas Qt. O painel Git agora pode ficar indisponível sem impedir a composição da janela principal ou da tela inicial.
+
+Não apaguei arquivos do projeto: movi os existentes e removi apenas diretórios que ficaram vazios, além dos caches gerados pelos testes. Como o projeto não tem repositório .git, contei com os checkpoints do workspace para reversão.
+
+Verificações
+Análise sintática: 274 módulos Python, sem erros.
+Testes automatizados: 12 resultados — 11 passaram e o teste Qt foi pulado, pois PySide6 não está instalado.
+Regressão principal da tradução: 76/76 casos passaram.
+Caminhos de AppData, ícone, fontes e utilitários de build: verificados.
+A cópia legada dos testes de tradução teve 4 divergências em 76 casos; deixei essa correção proposta como continuação.
+Não consegui iniciar a interface desktop: python main.py para em ModuleNotFoundError: No module named 'PySide6'. Portanto, a tela inicial e o teste visual do editor ainda não foram verificados em runtime.
+
+A auditoria também encontrou referências a módulos ausentes em recursos específicos e imagens que não estão no projeto — logo, QR codes, GIF e banner. Não criei substitutos; deixei a restauração desses recursos entre as continuações propostas. O README.md agora registra a estrutura e os comandos de teste.
+
+Comandos disponíveis na raiz do projeto:
+
+python -m unittest discover -s tests -v
+python tests/test_traducao_regressao.py
+python main.py
+
+Trabalhou por 15 minutos
+
+A reorganização da hen IDE foi concluída. Agora quero preparar o projeto para validação no Windows.
+
+Não reorganize mais pastas nem altere a arquitetura neste momento.
+
+1. Examine o README.md e identifique todas as dependências necessárias para executar a IDE no Windows.
+2. Confira os imports e os caminhos de arquivos após a reorganização.
+3. Verifique se existe um arquivo requirements.txt ou equivalente. Se não existir, determine as dependências necessárias a partir do código, sem inventar versões.
+4. Crie ou atualize a documentação com os comandos para instalar as dependências e executar a IDE no Windows.
+5. Informe quais arquivos e pastas devo baixar da Replit e como preservar minha cópia original.
+6. Não declare que a IDE está funcionando: a inicialização gráfica ainda não foi validada.
+
+Não altere funcionalidades nem remova arquivos. Apresente o resultado e as instruções de exportação.
+O README confirma que a entrada é main.py, e não encontrei requirements.txt, pyproject.toml ou outro manifesto Python. Estou separando agora dependências básicas, opcionais e de build, e verificando quais imports/caminhos internos realmente existem antes de escrever as instruções do Windows.
+
+
+25 ações
+A documentação já está atualizada com a instalação sem versões inventadas e com os avisos encontrados na auditoria. Antes de fechar, vou conferir as importações específicas de Windows, validar os comandos e confirmar se há algum manifesto mais profundo na árvore que não apareceu na busca inicial.
+
+
+4 ações
+Encontrei três pontos que afetam a preparação: requests pode ser importado no caminho da janela principal, há referências locais a módulos ausentes e o template externo esperado não está no workspace. Vou confirmar se requests é importado durante a abertura da IDE para não classificá-lo incorretamente como opcional, depois faço a validação final apenas dos documentos e dos testes não gráficos.
+
+
+8 ações
+Atualizei somente a documentação: o README.md agora aponta para WINDOWS_SETUP.md, que registra as dependências, os comandos para Windows, a auditoria de caminhos e as instruções de exportação. Não alterei funcionalidades nem removi arquivos.
+
+Dependências encontradas
+Não existe requirements.txt, pyproject.toml, Pipfile, lockfile ou outro manifesto de dependências. A lista foi inferida pelos imports, sem fixar versões.
+
+Para abrir a interface e um projeto, a documentação indica:
+
+Python 3.10 ou mais recente — limite inferido pela sintaxe usada; não é uma versão testada.
+PySide6 — interface Qt.
+qtawesome — ícones da interface.
+requests — a janela principal importa o verificador de atualizações ao ser construída; por isso, é necessário para abrir um projeto no estado atual do código.
+shiboken6 é fornecido com PySide6. Os recursos opcionais — autocomplete, lint, depuração, imagem, QR Code e temas adicionais — e as ferramentas de build estão separados no novo guia. Git para Windows é necessário para os recursos Git/clonagem, não para abrir projetos locais.
+
+Exemplo no PowerShell, a partir da pasta que contém main.py:
+
+py -3.10 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install PySide6 qtawesome requests
+.\.venv\Scripts\python.exe main.py
+O guia também inclui a instalação dos pacotes opcionais e os comandos para abrir um projeto e executar os testes.
+
+Auditoria e validação
+A revisão estática confirmou que os caminhos de temas, dicionários e fontes acompanham a estrutura atual. Também encontrou referências locais ainda pendentes: COMPARTILHADO_.hen_venv_guard, CONFIGURA_.gerenciador_executores e o provider de outline _MOTORES_.EDITORES.Mult_Linguas.hen.outline. Há cinco imagens referenciadas que não estão em MIDIAS_/, e _template_pyside6/, esperado ao lado da pasta do projeto, não está no workspace.
+
+Os testes não gráficos executados passaram: 12 testes, com 1 pulado por falta de PySide6, e 76/76 casos na regressão principal de tradução. Isso não valida a inicialização gráfica. A IDE não foi declarada como funcionando e a interface no Windows continua sem validação.
+
+Baixar sem substituir a original
+No Replit, use o menu de três pontos no topo da árvore de arquivos e escolha Download as zip. Salve o ZIP intacto e extraia uma cópia em uma nova pasta, por exemplo C:\Users\<usuario>\Documents\hen-ide-validacao\; não extraia por cima do projeto original.
+
+Para executar, baixe a pasta inteira hen-basic-ide/, com main.py, _NUCLEO_/, _MOTORES_/, COMPARTILHADO_/, CONFIGURA_/, MIDIAS_/, LOG_/, _DOCS_/ e tests/. Não baixe apenas main.py. O .replit é específico da Replit e não é necessário para os comandos Windows. gerador_chaves.py não é chamado na inicialização; mantenha-o privado e revise-o antes de compartilhar o ZIP.
+
+As instruções oficiais de download estão em Projects and files.
+
+
+Trabalhou por 4 minutos
