@@ -583,6 +583,7 @@ class GitUIProjeto(QWidget):
         )
         self._gh_lbl_escopos = QLabel("Permissões do token: aguardando consulta.")
         self._gh_lbl_escopos.setWordWrap(True)
+        self._gh_lbl_escopos.setTextFormat(Qt.TextFormat.RichText)
         self._gh_lbl_escopos.setStyleSheet(
             "font-size:10px; color:#888; padding:2px 8px 8px 8px;"
         )
@@ -1090,11 +1091,13 @@ class GitUIProjeto(QWidget):
         def _buscar():
             api = GitHubAPI()
             usuario = api.buscar_usuario()
+            acessos = config_github().acessos_token()
             return {
                 "ok": isinstance(usuario, dict),
                 "scopes": sorted(api.ultimo_scopes or []),
                 "informados": api.ultimo_scopes is not None,
                 "status": api.ultimo_status_http,
+                "fine_grained": acessos["fine_grained"],
             }
 
         def _exibir(resultado):
@@ -1117,11 +1120,18 @@ class GitUIProjeto(QWidget):
                 return
             if not resultado.get("informados"):
                 self._escopos_github_ativos = None
-                texto = (
-                    "O GitHub não informou os escopos desta sessão. "
-                    "A disponibilidade de permissões será confirmada ao usar cada ação."
-                )
-                cor = "#e5c07b"
+                if resultado.get("fine_grained"):
+                    texto = (
+                        "Token fine-grained validado (HTTP 200); "
+                        "o GitHub não publica X-OAuth-Scopes para este tipo. "
+                        "A permissão será verificada ao executar cada ação."
+                    )
+                else:
+                    texto = (
+                        "Token validado (HTTP 200), mas o GitHub não informou "
+                        "X-OAuth-Scopes. As permissões serão verificadas por ação."
+                    )
+                cor = "#fbbf24"
             else:
                 escopos = {
                     str(escopo).strip()
@@ -1129,13 +1139,30 @@ class GitUIProjeto(QWidget):
                     if str(escopo).strip()
                 }
                 self._escopos_github_ativos = sorted(escopos)
-                nomes = ("repo", "workflow", "delete_repo")
-                estado = [
-                    f"{nome}: {'disponível' if nome in escopos else 'ausente'}"
-                    for nome in nomes
-                ]
+                esperados = (
+                    "repo",
+                    "workflow",
+                    "delete_repo",
+                    "read:user",
+                    "user:email",
+                )
+                estado = []
+                for nome in esperados:
+                    disponivel = nome in escopos
+                    cor_item = "#4ade80" if disponivel else "#fbbf24"
+                    status_item = "disponível" if disponivel else "ausente"
+                    estado.append(
+                        f'<span style="color:{cor_item}">'
+                        f"{_html_escape(nome)}: {status_item}</span>"
+                    )
+                extras = sorted(escopos - set(esperados))
+                estado.extend(
+                    f'<span style="color:#4ade80">'
+                    f"{_html_escape(nome)}: disponível</span>"
+                    for nome in extras
+                )
                 texto = "Permissões do token — " + " · ".join(estado)
-                cor = "#4ec994" if all(nome in escopos for nome in nomes) else "#e5c07b"
+                cor = "#4ade80"
             self._gh_lbl_escopos.setText(texto)
             self._gh_lbl_escopos.setStyleSheet(
                 f"font-size:10px; color:{cor}; padding:2px 8px 8px 8px;"

@@ -222,6 +222,7 @@ class ConfiguracaoGitHub:
             perfil = {}
             contas.insert(0, perfil)
         perfil.update({"token": token, "login": login, "nome": nome})
+        perfil.pop("validacao_token", None)
         if metadados is not None:
             perfil["metadados"] = {
                 chave: valor
@@ -231,6 +232,52 @@ class ConfiguracaoGitHub:
             }
         self._dados["conta_ativa"] = login
         self.salvar()
+
+    def registrar_validacao_token(
+        self,
+        valido: bool,
+        escopos: list[str] | tuple[str, ...] | set[str] | None,
+        *,
+        escopos_informados: bool,
+        fine_grained: bool,
+        status_http: int | None,
+        login: str | None = None,
+        token: str | None = None,
+    ) -> None:
+        """Persiste o resultado validado do token no perfil atualmente ativo."""
+        perfil = self._conta_ativa()
+        if perfil is None:
+            return
+        if login is not None and str(perfil.get("login") or "").casefold() != login.casefold():
+            return
+        if token is not None and perfil.get("token") != token:
+            return
+        perfil["validacao_token"] = {
+            "valido": bool(valido),
+            "escopos": sorted({
+                str(escopo).strip()
+                for escopo in (escopos or ())
+                if str(escopo).strip()
+            }),
+            "escopos_informados": bool(escopos_informados),
+            "fine_grained": bool(fine_grained),
+            "status_http": status_http,
+        }
+        self.salvar()
+
+    def acessos_token(self) -> dict:
+        """Retorna o estado e os escopos reais conhecidos do token ativo."""
+        perfil = self._conta_ativa()
+        validacao = perfil.get("validacao_token", {}) if perfil else {}
+        return {
+            "valido": validacao.get("valido"),
+            "escopos": list(validacao.get("escopos", [])),
+            "escopos_informados": bool(
+                validacao.get("escopos_informados", False)
+            ),
+            "fine_grained": bool(validacao.get("fine_grained", False)),
+            "status_http": validacao.get("status_http"),
+        }
 
     def contas(self) -> list[dict]:
         """Retorna contas salvas sem expor tokens para a interface."""

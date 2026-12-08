@@ -592,6 +592,11 @@ class JanelaPicker(QWidget):
         self._gh_btn_token.setCursor(Qt.PointingHandCursor)
         self._gh_btn_token.clicked.connect(self._alternar_form_token_github)
         linha.addWidget(self._gh_btn_token)
+        self._gh_lbl_token_status = QLabel()
+        self._gh_lbl_token_status.setStyleSheet(
+            "font-size:10px; font-weight:bold; background:transparent;"
+        )
+        linha.addWidget(self._gh_lbl_token_status)
         lay.addLayout(linha)
 
         # O mesmo componente usado no painel Git é aberto neste contexto.
@@ -1673,11 +1678,24 @@ class JanelaPicker(QWidget):
     def _atualizar_estado_github(self):
         cfg = config_github()
         logado = cfg.esta_logado()
+        acessos = cfg.acessos_token()
         if logado:
             self._gh_lbl_estado.setText(f"Conectado como @{cfg.login}")
             self._gh_btn_contas.setText(f"Contas ({len(cfg.contas())})")
             self._gh_btn_contas.show()
             self._gh_btn_conectar.hide()
+            if acessos["valido"] is True:
+                estado = "✓ Token validado"
+                cor = "#22c55e"
+                dica = "O GitHub confirmou este token via /user (HTTP 200)."
+            elif acessos["valido"] is False:
+                estado = "✕ Token expirado ou inválido"
+                cor = "#ef4444"
+                dica = "O GitHub recusou este token. Configure-o novamente."
+            else:
+                estado = "! Token não validado"
+                cor = "#f59e0b"
+                dica = "Configure ou valide novamente o token desta conta."
         else:
             self._gh_lbl_estado.setText("GitHub não conectado")
             contas_salvas = cfg.contas()
@@ -1687,6 +1705,15 @@ class JanelaPicker(QWidget):
             else:
                 self._gh_btn_contas.hide()
             self._gh_btn_conectar.show()
+            estado = "! Token não configurado"
+            cor = "#f59e0b"
+            dica = "Selecione uma conta salva ou configure um token GitHub."
+        self._gh_lbl_token_status.setText(estado)
+        self._gh_lbl_token_status.setStyleSheet(
+            f"font-size:10px; font-weight:bold; color:{cor}; "
+            "background:transparent;"
+        )
+        self._gh_lbl_token_status.setToolTip(dica)
 
     def _abrir_menu_contas(self):
         cfg = config_github()

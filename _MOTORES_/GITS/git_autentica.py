@@ -194,7 +194,9 @@ class GerenciadorAuth:
 
         log.ok(_ARQ, "verificar_autenticacao", "token recebido — buscando dados do usuário")
 
-        usuario = self._buscar_usuario(token)
+        usuario, escopos, escopos_informados, status_http = (
+            self._buscar_usuario(token)
+        )
         if not usuario or not usuario.get("login"):
             self._erro_verificacao = (
                 "O GitHub autorizou o acesso, mas não foi possível confirmar "
@@ -212,6 +214,13 @@ class GerenciadorAuth:
         login = usuario["login"]
         nome = usuario.get("name", "") or login
         config.registrar_sessao(token, login, nome, usuario)
+        config.registrar_validacao_token(
+            True,
+            escopos,
+            escopos_informados=escopos_informados,
+            fine_grained=token.startswith("github_pat_"),
+            status_http=status_http,
+        )
 
         log.ok(
             _ARQ,
@@ -259,21 +268,30 @@ class GerenciadorAuth:
                 },
             )
             with urllib.request.urlopen(req, timeout=15) as resp:
+                status_http = resp.status
                 usuario = json.loads(resp.read())
-                escopos = resp.headers.get("X-OAuth-Scopes", "")
+                cabecalho_escopos = resp.headers.get("X-OAuth-Scopes")
+                escopos_informados = cabecalho_escopos is not None
+                escopos = (
+                    [
+                        parte.strip()
+                        for parte in str(cabecalho_escopos).split(",")
+                        if parte.strip()
+                    ]
+                    if escopos_informados else None
+                )
             if not isinstance(usuario, dict) or not usuario.get("login"):
                 return {
                     "ok": False,
                     "erro": "O GitHub não retornou uma conta válida para esse token.",
                 }
             return {
-                "ok": True,
+                "ok": status_http == 200,
                 "usuario": usuario,
-                "escopos": sorted(
-                    parte.strip()
-                    for parte in str(escopos).split(",")
-                    if parte.strip()
-                ),
+                "escopos": sorted(escopos or []),
+                "escopos_informados": escopos_informados,
+                "fine_grained": valor.startswith("github_pat_"),
+                "status_http": status_http,
             }
         except urllib.error.HTTPError as exc:
             log.aviso(_ARQ, "validar_token_manual", f"GitHub recusou token (HTTP {exc.code})")
@@ -310,14 +328,22 @@ class GerenciadorAuth:
             }
 
         nome = str(usuario.get("name") or login).strip() or login
-        config_github().registrar_sessao(
-            token.strip(), login, nome, usuario
+        config = config_github()
+        config.registrar_sessao(token.strip(), login, nome, usuario)
+        config.registrar_validacao_token(
+            True,
+            resultado.get("escopos"),
+            escopos_informados=bool(resultado.get("escopos_informados")),
+            fine_grained=bool(resultado.get("fine_grained")),
+            status_http=resultado.get("status_http", 200),
         )
         resultado.update({"login": login, "nome": nome})
         return resultado
 
     @staticmethod
-    def _buscar_usuario(token: str) -> dict | None:
+    def _buscar_usuario(
+        token: str,
+    ) -> tuple[dict | None, list[str] | None, bool, int | None]:
         try:
             log.info(_ARQ, "_buscar_usuario", "buscando dados do usuário no GitHub")
             req = urllib.request.Request(
@@ -329,26 +355,36 @@ class GerenciadorAuth:
             )
             with urllib.request.urlopen(req, timeout=10) as resp:
                 dados = json.loads(resp.read())
+                cabecalho_escopos = resp.headers.get("X-OAuth-Scopes")
+                escopos_informados = cabecalho_escopos is not None
+                escopos = (
+                    [
+                        parte.strip()
+                        for parte in str(cabecalho_escopos).split(",")
+                        if parte.strip()
+                    ]
+                    if escopos_informados else None
+                )
                 log.ok(_ARQ, "_buscar_usuario", "dados do usuário recebidos", {
                     "login": dados.get("login"),
                     "name": dados.get("name"),
                     "id": dados.get("id")
                 })
 
-                return dados
+                return dados, escopos, escopos_informados, resp.status
 
         except urllib.error.HTTPError as e:
             corpo_erro = e.read().decode(errors="ignore")
             log.erro(_ARQ, "_buscar_usuario", f"HTTP {e.code} ao buscar usuário", corpo_erro)
 
-            return None
+            return None, None, False, e.code
 
         except urllib.error.URLError as e:
             log.erro(_ARQ, "_buscar_usuario", f"Sem conexão ao buscar usuário", str(e.reason))
 
-            return None
+            return None, None, False, None
 
         except Exception as e:
             log.excecao(_ARQ, "_buscar_usuario", "falha ao buscar usuário", str(e))
 
-            return None
+            return None, None, False, None

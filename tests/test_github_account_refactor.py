@@ -19,10 +19,115 @@ from _MOTORES_.GITS import git_config
 from _MOTORES_.GITS import git_api
 from _MOTORES_.GITS.git_api import GitHubAPI
 from _MOTORES_.GITS.git_gerente import GerenciadorGit, ResultadoGit
+from _MOTORES_.GITS.git_autentica import GerenciadorAuth
 from _NUCLEO_.APP.executable_host_adapter import LegacyMainWindowExecutableHost
 
 
 class TestContaGitHubCentral(unittest.TestCase):
+    def test_persiste_escopos_reais_e_reseta_ao_substituir_token(self):
+        with tempfile.TemporaryDirectory() as diretorio:
+            pasta = Path(diretorio)
+            with (
+                mock.patch.object(git_config, "_PASTA", pasta),
+                mock.patch.object(git_config, "_ARQUIVO", pasta / "github.json"),
+                mock.patch.object(git_config, "_ARQUIVOS_LEGADOS", ()),
+            ):
+                cfg = git_config.ConfiguracaoGitHub()
+                cfg.registrar_sessao("github_pat_test", "conta", "Conta")
+                cfg.registrar_validacao_token(
+                    True,
+                    ["repo", "workflow"],
+                    escopos_informados=True,
+                    fine_grained=False,
+                    status_http=200,
+                )
+                self.assertEqual(
+                    cfg.acessos_token(),
+                    {
+                        "valido": True,
+                        "escopos": ["repo", "workflow"],
+                        "escopos_informados": True,
+                        "fine_grained": False,
+                        "status_http": 200,
+                    },
+                )
+
+                cfg.registrar_sessao("novo-token", "conta", "Conta")
+                self.assertIsNone(cfg.acessos_token()["valido"])
+                self.assertEqual(cfg.acessos_token()["escopos"], [])
+
+    def test_git_api_persiste_header_real_e_token_fine_grained_sem_header(self):
+        configuracao = mock.Mock()
+        configuracao.token = "github_pat_fine_grained"
+        configuracao.login = "conta"
+        configuracao.acessos_token.return_value = {
+            "valido": True,
+            "fine_grained": True,
+        }
+        resposta = mock.MagicMock()
+        resposta.status = 200
+        resposta.headers = {"X-OAuth-Scopes": "repo, workflow"}
+        resposta.read.return_value = b'{"login":"conta"}'
+        resposta.__enter__.return_value = resposta
+        with (
+            mock.patch.object(git_api, "config_github", return_value=configuracao),
+            mock.patch.object(git_api.urllib.request, "urlopen", return_value=resposta),
+        ):
+            api = GitHubAPI()
+            self.assertEqual(api.buscar_usuario(), {"login": "conta"})
+        self.assertEqual(api.ultimo_scopes, {"repo", "workflow"})
+        configuracao.registrar_validacao_token.assert_called_once_with(
+            True,
+            {"repo", "workflow"},
+            escopos_informados=True,
+            fine_grained=True,
+            status_http=200,
+            login="conta",
+            token="github_pat_fine_grained",
+        )
+
+        configuracao.token = "github_pat_no_scope_header"
+        resposta.headers = {}
+        resposta.read.return_value = b'{"login":"conta"}'
+        configuracao.registrar_validacao_token.reset_mock()
+        with (
+            mock.patch.object(git_api, "config_github", return_value=configuracao),
+            mock.patch.object(git_api.urllib.request, "urlopen", return_value=resposta),
+        ):
+            api = GitHubAPI()
+            self.assertEqual(api.buscar_usuario(), {"login": "conta"})
+            self.assertTrue(api.validar_scopes({"repo", "workflow"}))
+        self.assertIsNone(api.ultimo_scopes)
+        self.assertEqual(configuracao.registrar_validacao_token.call_count, 2)
+        configuracao.registrar_validacao_token.assert_called_with(
+            True,
+            None,
+            escopos_informados=False,
+            fine_grained=True,
+            status_http=200,
+            login="conta",
+            token="github_pat_no_scope_header",
+        )
+
+    def test_validacao_manual_inclui_escopos_http_e_sinaliza_fine_grained(self):
+        resposta = mock.MagicMock()
+        resposta.headers = {}
+        resposta.read.return_value = b'{"login":"conta","name":"Conta"}'
+        resposta.status = 200
+        resposta.__enter__.return_value = resposta
+        with mock.patch(
+            "urllib.request.urlopen",
+            return_value=resposta,
+        ):
+            resultado = GerenciadorAuth.validar_token_manual(
+                "github_pat_fine_grained"
+            )
+        self.assertTrue(resultado["ok"])
+        self.assertEqual(resultado["status_http"], 200)
+        self.assertTrue(resultado["fine_grained"])
+        self.assertFalse(resultado["escopos_informados"])
+        self.assertEqual(resultado["escopos"], [])
+
     def test_troca_conta_propaga_token_para_api_e_release(self):
         with tempfile.TemporaryDirectory() as diretorio:
             pasta = Path(diretorio)
@@ -253,10 +358,50 @@ class TestCredencialGitTemporaria(unittest.TestCase):
             mock.patch.object(git_config, "config_github", return_value=sessao),
         ):
             resultado = gerente._executar_autenticado(
-                ["push", "origin", "main"], ".", ""
+                ["push", "origin", "main"], ".", "token-capturado-antigo"
             )
 
         self.assertTrue(resultado.ok)
+
+    def test_push_seletivo_encaminha_push_ao_executor_autenticado(self):
+        gerente = GerenciadorGit()
+        sucesso = ResultadoGit(ok=True, saida="enviado", erro="")
+        with (
+            mock.patch.object(
+                gerente,
+                "_arquivo_ignore_global",
+                return_value=("ignore", ""),
+            ),
+            mock.patch.object(
+                gerente,
+                "limpar_cache_ignore_global",
+                return_value=sucesso,
+            ),
+            mock.patch.object(
+                gerente,
+                "_validar_ignorados_pendentes",
+                return_value=sucesso,
+            ),
+            mock.patch.object(
+                gerente,
+                "_executar",
+                return_value=ResultadoGit(ok=True, saida="main", erro=""),
+            ),
+            mock.patch.object(
+                gerente,
+                "_executar_autenticado",
+                return_value=sucesso,
+            ) as autenticado,
+        ):
+            resultado = gerente.enviar_ate_versao(
+                "/projeto", "token-capturado", "abc123"
+            )
+        self.assertTrue(resultado.ok)
+        autenticado.assert_called_once()
+        self.assertEqual(
+            autenticado.call_args.args[0],
+            ["push", "origin", "abc123:main"],
+        )
 
 
 try:

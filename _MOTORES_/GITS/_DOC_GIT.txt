@@ -165,6 +165,11 @@ o usuário entenda sem conhecer o jargão do Git.
                            ConfiguracaoGitHub. Singleton config_github().
                            Salvo em PASTA_SEGURANCA/github_config.json; a conta
                            ativa fornece o token para Git, API e Release.
+                           A validação de GET /user persiste o status e o
+                           cabeçalho X-OAuth-Scopes no perfil ativo. Tokens
+                           fine-grained sem esse cabeçalho ficam marcados como
+                           validados, porém com permissões não inferíveis por
+                           escopo OAuth; o GitHub decide o acesso por ação.
 
   git_gerente.py           Comandos git locais via subprocess.
                            GerenciadorGit. Operações: init, add, commit,

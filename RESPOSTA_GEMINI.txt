@@ -1,0 +1,24 @@
+## Escopos e estado de autenticação GitHub
+
+- O endpoint `/user` agora lê `X-OAuth-Scopes` e grava no perfil ativo os
+  escopos efetivamente informados, resultado de validação, tipo do token e
+  status HTTP. Substituir o token invalida o resultado anterior; respostas
+  associadas a um token não atualizam outro perfil depois de uma troca.
+- Tokens fine-grained `github_pat_...` sem esse cabeçalho são registrados como
+  válidos quando `/user` retorna HTTP 200, com escopos não informados (não são
+  apresentados falsamente como permissões ausentes). A interface informa que
+  o acesso específico será decidido pelo GitHub ao executar a ação.
+- A Tela Inicial mostra um selo de token validado, não validado/ausente ou
+  expirado/inválido. O campo permanece protegido e é limpo após a tentativa.
+- O painel Git destaca em verde os escopos efetivamente disponíveis e em âmbar
+  os escopos OAuth esperados que realmente não vieram no cabeçalho.
+- O push seletivo usa `GerenciadorGit.enviar_ate_versao`, que encaminha o push
+  ao executor autenticado central. Esse executor resolve o token da conta
+  ativa no início da operação, em vez de usar credenciais globais do Git.
+- Testes cobrem persistência dos escopos, token fine-grained sem cabeçalho,
+  troca/invalidação do estado e validação por `/user`.
+- Validação: `python -m compileall -q .` passou e os testes focados passaram
+  (11 executados, 1 ignorado por falta de PySide6). A descoberta completa de
+  `python -m unittest` executa os testes focados, mas falha ao importar 16
+  pacotes do aplicativo porque PySide6, qtawesome e typing_extensions não
+  estão instalados no ambiente.

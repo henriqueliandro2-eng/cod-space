@@ -32,22 +32,49 @@ class GitHubAPI:
     def _get(self, endpoint: str) -> dict | list | None:
         self.ultimo_status_http = None
         self.ultimo_scopes = None
+        sessao = config_github()
+        token = sessao.token
         try:
             req = urllib.request.Request(
-                f"{_BASE}{endpoint}", headers=self._headers()
+                f"{_BASE}{endpoint}",
+                headers={
+                    **self._headers(),
+                    "Authorization": f"token {token}",
+                },
             )
             with urllib.request.urlopen(req, timeout=15) as resp:
                 self.ultimo_status_http = resp.status
                 cabecalhos = getattr(resp, "headers", {})
-                scopes = cabecalhos.get("X-OAuth-Scopes", "")
-                if scopes:
+                scopes = cabecalhos.get("X-OAuth-Scopes")
+                if scopes is not None:
                     self.ultimo_scopes = {
                         parte.strip() for parte in str(scopes).split(",") if parte.strip()
                     }
-                return json.loads(resp.read())
+                dados = json.loads(resp.read())
+                if endpoint == "/user":
+                    sessao.registrar_validacao_token(
+                        resp.status == 200,
+                        self.ultimo_scopes,
+                        escopos_informados=self.ultimo_scopes is not None,
+                        fine_grained=token.startswith("github_pat_"),
+                        status_http=resp.status,
+                        login=sessao.login,
+                        token=token,
+                    )
+                return dados
 
         except urllib.error.HTTPError as e:
             self.ultimo_status_http = e.code
+            if endpoint == "/user":
+                sessao.registrar_validacao_token(
+                    False,
+                    None,
+                    escopos_informados=False,
+                    fine_grained=token.startswith("github_pat_"),
+                    status_http=e.code,
+                    login=sessao.login,
+                    token=token,
+                )
             log.erro(_ARQ, "_get", f"GET {endpoint} → {e.code}")
 
             return None
@@ -138,6 +165,10 @@ class GitHubAPI:
                 f"(HTTP {self.ultimo_status_http or 'sem resposta'})."
             )
         if self.ultimo_scopes is None:
+            if config_github().acessos_token().get("valido") is True:
+                # Fine-grained tokens and some GitHub credential types do not
+                # expose OAuth scopes; the requested action remains authoritative.
+                return []
             return sorted(exigidos)
         return sorted(exigidos - self.ultimo_scopes)
 
@@ -145,11 +176,11 @@ class GitHubAPI:
         """Confere escopos OAuth informados pelo GitHub sem revelar o token."""
         ausentes = self.escopos_ausentes(necessarios)
         if self.ultimo_scopes is None:
+            if config_github().acessos_token().get("valido") is True:
+                return True
             raise RuntimeError(
-                "O GitHub não informou os escopos desta sessão OAuth. "
-                "Permissões ausentes: "
-                f"{', '.join(ausentes)}. "
-                "Gere e conecte um token pessoal pela aba Git → Conta."
+                "O GitHub não informou os escopos e a sessão não está validada. "
+                "Conecte novamente uma conta GitHub pela aba Git → Conta."
             )
         if ausentes:
             nomes = ", ".join(ausentes)
