@@ -2298,6 +2298,7 @@ class MainWindowBase(QMainWindow):
             motor_loader=self._motor_loader,
         )
         self._picker_dialog = picker
+        picker.conta_github_alterada.connect(self._ao_conta_github_alterada)
         try:
             from LOG_.log import log
             log.info("base.py", "_abrir_picker_dialog", "JanelaPicker criada: modo=dialog")
@@ -2316,3 +2317,13 @@ class MainWindowBase(QMainWindow):
             log.info("base.py", "_abrir_picker_dialog", "JanelaPicker.show() chamado: modo=dialog")
         except Exception:
             pass
+
+    def _ao_conta_github_alterada(self):
+        """Propaga a conta ativa do Launcher para os painéis da IDE."""
+        from _MOTORES_.GITS.git_config import config_github
+
+        config_github().carregar()
+        painel_git = getattr(self.painel_git, "git", None)
+        atualizar = getattr(painel_git, "atualizar_conta", None)
+        if callable(atualizar):
+            atualizar()

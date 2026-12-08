@@ -424,6 +424,15 @@ class GitUIConta(QWidget):
             menu.addSeparator()
         adicionar = menu.addAction("Adicionar outra conta")
         adicionar.triggered.connect(self._adicionar_conta)
+        if cfg.contas():
+            submenu_excluir = menu.addMenu("Excluir conta cadastrada")
+            for conta in cfg.contas():
+                login = conta["login"]
+                excluir = submenu_excluir.addAction(f"Excluir @{login}")
+                excluir.triggered.connect(
+                    lambda _checked=False, conta_login=login:
+                    self._excluir_conta(conta_login)
+                )
         menu.addSeparator()
         sair = menu.addAction("Sair da conta atual")
         sair.triggered.connect(self._ao_sair)
@@ -443,6 +452,29 @@ class GitUIConta(QWidget):
     def _adicionar_conta(self):
         if self._cb_adicionar_conta:
             self._cb_adicionar_conta()
+
+    def _excluir_conta(self, login: str):
+        if not HenPopup.confirmar(
+            "Excluir conta cadastrada",
+            f"Excluir a conta @{login} deste dispositivo?",
+            informativo=(
+                "Somente o token e os dados salvos desta conta serão removidos "
+                "da hen-IDE. As outras contas não serão alteradas. "
+                "O token não será revogado no GitHub."
+            ),
+            sim="Excluir conta",
+            nao="Cancelar",
+            parent=self,
+        ):
+            return
+        cfg = config_github()
+        if not cfg.remover_conta(login):
+            self._terminal.erro("A conta não foi encontrada na lista salva.")
+            return
+        self.atualizar_usuario()
+        self._terminal.info(f"Conta @{login} removida deste dispositivo.")
+        if self._cb_conta_trocada:
+            self._cb_conta_trocada()
 
     def set_projeto(self, caminho: str | None):
         self._caminho_local = caminho or ""

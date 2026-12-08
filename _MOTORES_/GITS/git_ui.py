@@ -114,6 +114,7 @@ class PainelGitHub(QWidget):
         tela.set_callback_fechar_projeto(self._ir_para_conta)
         tela.set_callback_sair(self._ir_para_entrar)
         tela.set_callback_abrir_conta_token(self.abrir_conta_token)
+        tela.set_callback_conta_trocada(self._ao_conta_trocada)
         tela.set_callback_recriar_tela(self._recriar_tela_projeto)
         tela.commit_realizado.connect(self.commit_realizado)
         tela.push_realizado.connect(self._ao_push_realizado)
@@ -337,10 +338,7 @@ class PainelGitHub(QWidget):
         self._pilha.setCurrentIndex(_TELA_ENTRAR)
 
     def _ao_conta_trocada(self):
-        self._tela_projeto.atualizar_conta()
-        projeto = self._projeto_valido()
-        if projeto and config_github().esta_logado():
-            self._mostrar_projeto(projeto)
+        self.atualizar_conta()
 
     def abrir_conta_token(self) -> None:
         """Abre a tela de login para trocar ou cadastrar um token pessoal."""
@@ -353,6 +351,17 @@ class PainelGitHub(QWidget):
         """Pass-through: notifica GitUIProjeto sobre o arquivo em foco no editor."""
         if self._pilha.currentIndex() == _TELA_PROJETO:
             self._tela_projeto.set_arquivo_ativo(caminho_arquivo)
+
+    def atualizar_conta(self):
+        """Atualiza a UI Git após a troca central de conta GitHub."""
+        self._tela_conta.atualizar_usuario()
+        self._tela_projeto.atualizar_conta()
+        if self._projeto_valido():
+            self._mostrar_projeto(self._projeto_atual)
+        elif config_github().esta_logado():
+            self._pilha.setCurrentIndex(_TELA_CONTA)
+        else:
+            self._pilha.setCurrentIndex(_TELA_ENTRAR)
 
     def set_projeto(self, caminho: str):
         log.info(_ARQ, "set_projeto", f"projeto definido externamente: {caminho}")

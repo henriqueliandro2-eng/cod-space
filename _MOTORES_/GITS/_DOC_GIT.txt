@@ -139,6 +139,9 @@ o usuário entenda sem conhecer o jargão do Git.
                             • GitHub → "Conta" mostra usuário e estado dos
                               escopos reportados pelo GitHub, com acesso ao guia
                               de troca de token e à ação de desconectar.
+                              O seletor do painel Git e o menu do projeto aberto
+                              ativam qualquer perfil salvo; a lista também
+                              permite excluir individualmente uma conta.
                             • GitHub → "Repositório" permite conectar um remoto,
                               criar repositório público/privado e apagar o remoto
                               com confirmação.
@@ -158,10 +161,10 @@ o usuário entenda sem conhecer o jargão do Git.
                            separada. Polling respeitando intervalo
                            retornado pelo GitHub (padrão 5s).
 
-  git_config.py            Configurações e token.
+  git_config.py            Fonte central da sessão e das contas salvas.
                            ConfiguracaoGitHub. Singleton config_github().
-                           Salvo em %APPDATA%\hen\github_config.json:
-                           access_token, username, user_id.
+                           Salvo em PASTA_SEGURANCA/github_config.json; a conta
+                           ativa fornece o token para Git, API e Release.
 
   git_gerente.py           Comandos git locais via subprocess.
                            GerenciadorGit. Operações: init, add, commit,
@@ -169,9 +172,15 @@ o usuário entenda sem conhecer o jargão do Git.
                            status, rm --cached. encoding='utf-8',
                            errors='replace' em _executar — necessário
                            no Windows (cp1252).
-                            Operações HTTPS autenticadas usam credencial
-                            temporária por processo; o token não é colocado
-                            na URL nem no remoto persistido.
+                            Operações GitHub HTTPS autenticadas limpam os
+                            credential helpers herdados e usam somente o helper
+                            temporário da operação; o token não é colocado na
+                            URL, argumentos, .git/config ou logs. Remotos SSH
+                            GitHub são convertidos para HTTPS apenas na chamada
+                            do Git, sem alterar o remoto persistido. O token é
+                            resolvido da conta ativa central no início de cada
+                            operação; tokens capturados antes de uma troca ou
+                            logout não são reutilizados.
                            limpar_cache_gitignore(pasta): usa
                            git ls-files -c -i --exclude-standard para
                            encontrar rastreados no .gitignore; faz
@@ -604,8 +613,21 @@ FONTES CONSULTADAS (documentação oficial do Git):
   via _em_thread — nunca na thread principal
 - REQUISITO: git instalado no sistema e no PATH
   Verificar: CMD → git --version
-- Token armazenado em %APPDATA%\hen\github_config.json
+- Token armazenado em `github_config.json` dentro de `PASTA_SEGURANCA`.
 - Login GitHub é opcional e config_github() é a fonte única da sessão.
+- O Launcher e Git → Conta usam a mesma validação e registram tokens no
+  gerenciador central; o seletor do Launcher emite a mudança para atualizar
+  a sessão exibida no painel Git aberto.
+- Cada perfil em `contas` contém seu próprio token e metadados; o JSON guarda
+  apenas `conta_ativa` como referência global, sem cópias globais de login/token.
+  Remover um perfil apaga apenas essa entrada; remover o perfil ativo desconecta
+  a sessão, sem ativar outra conta implicitamente.
+- Os seletores do Launcher e do painel Git permitem trocar entre perfis salvos
+  e oferecem exclusão local individual com confirmação.
+- O link de geração preseleciona `repo`, `workflow`, `delete_repo`,
+  `read:user` e `user:email`; o Device Flow solicita os mesmos escopos.
+- Release nunca mantém token próprio em `.hen/release/release.json`: o host
+  recebe o token da conta GitHub ativa na IDE.
 - Token não pode aparecer em URL, argumentos do Git, .git/config ou logs.
 - O guia explica Note, Expiration, Select scopes e Generate token, avisa que
   um token sem expiração permanece válido até revogação e só abre a página
@@ -617,6 +639,10 @@ FONTES CONSULTADAS (documentação oficial do Git):
   GitHub" e exigir confirmação; nunca confundir com apagar a pasta local.
 - Credenciais para Git HTTPS devem existir somente durante a operação e ser
   removidas ao final.
+- Em chamadas ao GitHub, `credential.helper=` limpa a cadeia de credenciais
+  herdada do sistema antes de instalar o helper temporário (quando há token);
+  sem sessão, o Git falha sem recorrer a `.git-credentials` ou ao Credential
+  Manager. Headers HTTP de autenticação globais também são limpos na chamada.
 - Sem strings de fonte hardcoded — ficam em CONFIGURA_/__init__.py
 - Se o script não tiver LOG_/log.py → adicionar
 - subprocess em _executar usa encoding='utf-8', errors='replace'
@@ -695,6 +721,9 @@ FONTES CONSULTADAS (documentação oficial do Git):
 - A tela de login oferece “Como gerar o token?” junto ao campo de token manual.
   O guia é exibido antes de abrir a página de tokens e pode levar diretamente
   à tela Git → Conta.
+- A Tela Inicial oferece login Device Flow e conexão de token pessoal validado;
+  os dois fluxos ativam a mesma conta central e notificam a MainWindow para
+  atualizar o painel Git, sem criar credencial paralela no Release.
 - A validação prévia do Release ocorre pela API usando `X-OAuth-Scopes`.
   O token precisa de `repo` e `workflow`; a IDE não exige `delete_repo` para
   publicar. A ação de apagar repositório mantém sua checagem independente.

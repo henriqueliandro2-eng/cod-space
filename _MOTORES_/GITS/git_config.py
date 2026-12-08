@@ -19,12 +19,18 @@ _ARQUIVOS_LEGADOS = (
 )
 
 _PADRAO = {
-    "token": "",
-    "login": "",
-    "nome":  "",
     "contas": [],
     "conta_ativa": "",
     "projetos_recentes": [],
+}
+_METADADOS_PERMITIDOS = {
+    "id",
+    "avatar_url",
+    "html_url",
+    "type",
+    "company",
+    "location",
+    "bio",
 }
 
 class ConfiguracaoGitHub:
@@ -49,29 +55,71 @@ class ConfiguracaoGitHub:
             self._dados = dict(_PADRAO)
 
     def _migrar_conta_legada(self):
-        """Converte a sessão antiga de uma conta para a lista de contas."""
+        """Migra dados antigos e mantém credenciais somente no perfil da conta."""
         contas = self._dados.get("contas", [])
         if not isinstance(contas, list):
             contas = []
 
-        login = self._dados.get("login", "")
-        token = self._dados.get("token", "")
-        nome = self._dados.get("nome", "") or login
-        if login and token and not any(c.get("login") == login for c in contas):
-            contas.append({"login": login, "nome": nome, "token": token})
+        normalizadas: list[dict] = []
+        por_login: dict[str, dict] = {}
+        for conta in contas:
+            if not isinstance(conta, dict):
+                continue
+            login = str(conta.get("login") or "").strip()
+            token = str(conta.get("token") or "").strip()
+            if not login or not token:
+                continue
+            chave = login.casefold()
+            existente = por_login.get(chave)
+            if existente is None:
+                perfil = dict(conta)
+                perfil.update({
+                    "login": login,
+                    "nome": str(conta.get("nome") or login).strip() or login,
+                    "token": token,
+                })
+                por_login[chave] = perfil
+                normalizadas.append(perfil)
+            else:
+                existente.update({
+                    chave_meta: valor
+                    for chave_meta, valor in conta.items()
+                    if chave_meta not in {"login", "token"} and valor
+                })
 
-        self._dados["contas"] = contas
-        ativa = self._dados.get("conta_ativa", "") or login
-        self._dados["conta_ativa"] = ativa
-        if ativa:
-            self._carregar_conta(ativa, salvar=False)
+        # Migra a sessão de versões antigas, sem substituir um perfil já salvo.
+        login_legado = str(self._dados.get("login") or "").strip()
+        token_legado = str(self._dados.get("token") or "").strip()
+        if login_legado and token_legado:
+            chave = login_legado.casefold()
+            if chave not in por_login:
+                perfil = {
+                    "login": login_legado,
+                    "nome": str(self._dados.get("nome") or login_legado),
+                    "token": token_legado,
+                }
+                por_login[chave] = perfil
+                normalizadas.append(perfil)
+
+        ativa_legada = str(
+            self._dados.get("conta_ativa") or login_legado or ""
+        ).strip()
+        perfil_ativo = por_login.get(ativa_legada.casefold())
+        self._dados = {
+            "contas": normalizadas,
+            "conta_ativa": (
+                str(perfil_ativo["login"]) if perfil_ativo else ""
+            ),
+            "projetos_recentes": (
+                self._dados.get("projetos_recentes", [])
+                if isinstance(self._dados.get("projetos_recentes", []), list)
+                else []
+            ),
+        }
 
     def _carregar_conta(self, login: str, salvar: bool = True) -> bool:
         for conta in self._dados.get("contas", []):
-            if conta.get("login") == login:
-                self._dados["token"] = conta.get("token", "")
-                self._dados["login"] = conta.get("login", "")
-                self._dados["nome"] = conta.get("nome", "") or conta.get("login", "")
+            if str(conta.get("login", "")).casefold() == str(login).casefold():
                 self._dados["conta_ativa"] = conta.get("login", "")
                 if salvar:
                     self.salvar()
@@ -87,58 +135,101 @@ class ConfiguracaoGitHub:
             log.erro(_ARQ, "salvar", f"Erro ao salvar config: {e}")
 
     def get(self, chave: str, padrao=None):
+        if chave in {"token", "login", "nome"}:
+            return getattr(self, chave) or padrao
         return self._dados.get(chave, padrao)
 
     def set(self, chave: str, valor):
-        self._dados[chave] = valor
+        if chave in {"token", "login", "nome"}:
+            conta = self._conta_ativa()
+            if conta is None:
+                raise ValueError("Não há uma conta GitHub ativa para atualizar.")
+            if chave == "login":
+                raise ValueError("O login de uma conta GitHub não pode ser alterado.")
+            conta[chave] = valor
+        else:
+            self._dados[chave] = valor
         self.salvar()
+
+    def _conta_ativa(self) -> dict | None:
+        login = str(self._dados.get("conta_ativa") or "").casefold()
+        if not login:
+            return None
+        return next(
+            (
+                conta for conta in self._dados.get("contas", [])
+                if str(conta.get("login") or "").casefold() == login
+            ),
+            None,
+        )
 
     @property
     def token(self) -> str:
-        return self._dados.get("token", "")
+        conta = self._conta_ativa()
+        return str(conta.get("token") or "") if conta else ""
 
     @token.setter
     def token(self, v: str):
-        self._dados["token"] = v
-        self.salvar()
+        self.set("token", v)
 
     @property
     def login(self) -> str:
-        return self._dados.get("login", "")
+        conta = self._conta_ativa()
+        return str(conta.get("login") or "") if conta else ""
 
     @login.setter
     def login(self, v: str):
-        self._dados["login"] = v
-        self.salvar()
+        self.set("login", v)
 
     @property
     def nome(self) -> str:
-        return self._dados.get("nome", "")
+        conta = self._conta_ativa()
+        return str(conta.get("nome") or "") if conta else ""
 
     @nome.setter
     def nome(self, v: str):
-        self._dados["nome"] = v
-        self.salvar()
+        self.set("nome", v)
 
     def esta_logado(self) -> bool:
         return bool(self.token and self.login)
 
     def limpar_sessao(self):
-        self._dados.update({"token": "", "login": "", "nome": "", "conta_ativa": ""})
+        self._dados["conta_ativa"] = ""
         self.salvar()
 
-    def registrar_sessao(self, token: str, login: str, nome: str):
-        """Salva ou atualiza uma conta sem apagar as outras."""
+    def registrar_sessao(
+        self,
+        token: str,
+        login: str,
+        nome: str,
+        metadados: dict | None = None,
+    ):
+        """Cria ou atualiza somente o perfil correspondente à conta."""
+        token = str(token or "").strip()
+        login = str(login or "").strip()
+        if not token or not login:
+            raise ValueError("Token e login são obrigatórios para salvar a conta.")
+        nome = str(nome or login).strip() or login
         contas = self._dados.setdefault("contas", [])
-        contas = [c for c in contas if c.get("login") != login]
-        contas.insert(0, {"token": token, "login": login, "nome": nome or login})
-        self._dados["contas"] = contas
-        self._dados.update({
-            "token": token,
-            "login": login,
-            "nome": nome or login,
-            "conta_ativa": login,
-        })
+        perfil = next(
+            (
+                conta for conta in contas
+                if str(conta.get("login") or "").casefold() == login.casefold()
+            ),
+            None,
+        )
+        if perfil is None:
+            perfil = {}
+            contas.insert(0, perfil)
+        perfil.update({"token": token, "login": login, "nome": nome})
+        if metadados is not None:
+            perfil["metadados"] = {
+                chave: valor
+                for chave, valor in metadados.items()
+                if chave in _METADADOS_PERMITIDOS
+                and isinstance(valor, (str, int, float, bool))
+            }
+        self._dados["conta_ativa"] = login
         self.salvar()
 
     def contas(self) -> list[dict]:
@@ -151,6 +242,25 @@ class ConfiguracaoGitHub:
 
     def ativar_conta(self, login: str) -> bool:
         return self._carregar_conta(login)
+
+    def remover_conta(self, login: str) -> bool:
+        """Remove apenas o perfil indicado; excluir a ativa desconecta a sessão."""
+        chave = str(login or "").strip().casefold()
+        if not chave:
+            return False
+        contas = self._dados.get("contas", [])
+        restantes = [
+            conta for conta in contas
+            if str(conta.get("login") or "").casefold() != chave
+        ]
+        if len(restantes) == len(contas):
+            return False
+        era_ativa = str(self._dados.get("conta_ativa") or "").casefold() == chave
+        self._dados["contas"] = restantes
+        if era_ativa:
+            self._dados["conta_ativa"] = ""
+        self.salvar()
+        return True
 
     def adicionar_projeto_recente(self, nome: str, caminho: str, url: str):
         lst = self._dados.get("projetos_recentes", [])

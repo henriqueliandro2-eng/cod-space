@@ -70,6 +70,7 @@ try:
     from _MOTORES_.GITS.git_autentica import GerenciadorAuth
     from _MOTORES_.GITS.git_config import config_github
     from _MOTORES_.GITS.git_terminal import GitTerminal
+    from _MOTORES_.GITS.git_ui_utils import _em_thread
 except ModuleNotFoundError as exc:
     if exc.name == "_MOTORES_":
         raise
@@ -83,6 +84,7 @@ except ModuleNotFoundError as exc:
     GerenciadorAuth = None
     config_github = None
     GitTerminal = None
+    _em_thread = None
 else:
     _GIT_INDISPONIVEL = None
 from COMPARTILHADO_.THREAD.diagnostico_workers import bind, event
@@ -136,6 +138,7 @@ class JanelaPicker(QWidget):
     """
 
     projeto_escolhido = Signal(str)
+    conta_github_alterada = Signal()
 
     def __init__(self, modo: str = "boot", parent=None, *, motor_loader=None):
         super().__init__(parent)
@@ -163,6 +166,7 @@ class JanelaPicker(QWidget):
         self._gh_terminal           = None
         self._gh_device_flow        = None
         self._gh_auth               = None
+        self._gh_pontes             = []
         self._gh_repos_generation   = 0
 
         self._restaurando_config = True
@@ -584,6 +588,10 @@ class JanelaPicker(QWidget):
         )
         self._gh_btn_conectar.clicked.connect(self._abrir_auth_github)
         linha.addWidget(self._gh_btn_conectar)
+        self._gh_btn_token = QPushButton("Configurar token")
+        self._gh_btn_token.setCursor(Qt.PointingHandCursor)
+        self._gh_btn_token.clicked.connect(self._alternar_form_token_github)
+        linha.addWidget(self._gh_btn_token)
         lay.addLayout(linha)
 
         # O mesmo componente usado no painel Git é aberto neste contexto.
@@ -594,6 +602,36 @@ class JanelaPicker(QWidget):
         self._gh_device_flow.set_callback_autenticado(self._ao_github_autenticado)
         self._gh_device_flow.set_callback_cancelado(self._ao_github_login_cancelado)
         lay.addWidget(self._gh_device_flow)
+
+        self._gh_form_token = QWidget(container)
+        lay_token = QVBoxLayout(self._gh_form_token)
+        lay_token.setContentsMargins(0, 4, 0, 0)
+        lay_token.setSpacing(5)
+        lbl_token = QLabel(
+            "Token pessoal — valide e salve a conta na hen-IDE:"
+        )
+        lbl_token.setWordWrap(True)
+        lbl_token.setStyleSheet(f"color: {self._cfr}; font-size: 10px;")
+        lay_token.addWidget(lbl_token)
+        linha_token = QHBoxLayout()
+        linha_token.setSpacing(5)
+        self._gh_campo_token = QLineEdit()
+        self._gh_campo_token.setEchoMode(QLineEdit.EchoMode.Password)
+        self._gh_campo_token.setClearButtonEnabled(True)
+        self._gh_campo_token.setPlaceholderText("Cole o token pessoal do GitHub")
+        self._gh_campo_token.returnPressed.connect(self._conectar_token_github)
+        linha_token.addWidget(self._gh_campo_token, 1)
+        self._gh_btn_validar_token = QPushButton("Validar e conectar")
+        self._gh_btn_validar_token.setCursor(Qt.PointingHandCursor)
+        self._gh_btn_validar_token.clicked.connect(self._conectar_token_github)
+        linha_token.addWidget(self._gh_btn_validar_token)
+        self._gh_btn_guia_token = QPushButton("Gerar token")
+        self._gh_btn_guia_token.setCursor(Qt.PointingHandCursor)
+        self._gh_btn_guia_token.clicked.connect(self._abrir_guia_token_github)
+        linha_token.addWidget(self._gh_btn_guia_token)
+        lay_token.addLayout(linha_token)
+        self._gh_form_token.hide()
+        lay.addWidget(self._gh_form_token)
 
         self._atualizar_estado_github()
         return container
@@ -1616,8 +1654,10 @@ class JanelaPicker(QWidget):
         self._gh_btn_conectar.setEnabled(True)
         self._gh_device_flow.setVisible(False)
         self._gh_auth = None
+        self._gh_repos_generation += 1
         self._atualizar_estado_github()
         self._resetar_lista_repositorios()
+        self.conta_github_alterada.emit()
         self._gh_status_lbl.setText(
             "Login concluído. Clique em «Carregar repositórios»."
         )
@@ -1671,6 +1711,17 @@ class JanelaPicker(QWidget):
             menu.addSeparator()
         adicionar = menu.addAction("Adicionar outra conta")
         adicionar.triggered.connect(self._abrir_auth_github)
+        configurar_token = menu.addAction("Configurar conta com token pessoal")
+        configurar_token.triggered.connect(self._alternar_form_token_github)
+        if cfg.contas():
+            submenu_excluir = menu.addMenu("Excluir conta cadastrada")
+            for conta in cfg.contas():
+                login = conta.get("login", "")
+                excluir = submenu_excluir.addAction(f"Excluir @{login}")
+                excluir.triggered.connect(
+                    lambda _checked=False, conta_login=login:
+                    self._excluir_conta_github(conta_login)
+                )
         if cfg.esta_logado():
             menu.addSeparator()
             sair = menu.addAction("Sair da conta atual")
@@ -1695,6 +1746,7 @@ class JanelaPicker(QWidget):
         self._gh_status_lbl.show()
         self._gh_btn_carregar.setText("  ↓  Carregar repositórios")
         self._gh_btn_carregar.show()
+        self.conta_github_alterada.emit()
 
     def _sair_conta_github(self):
         config_github().limpar_sessao()
@@ -1707,6 +1759,106 @@ class JanelaPicker(QWidget):
         self._gh_status_lbl.show()
         self._gh_btn_carregar.setText("  ↓  Carregar repositórios")
         self._gh_btn_carregar.show()
+        self.conta_github_alterada.emit()
+
+    def _excluir_conta_github(self, login: str):
+        from COMPARTILHADO_.UTILITARIOS.hen_pou_pap import henPopup
+
+        if not henPopup.confirmar(
+            "Excluir conta cadastrada",
+            f"Excluir a conta @{login} deste dispositivo?",
+            informativo=(
+                "Somente o token e os dados salvos desta conta serão removidos "
+                "da hen-IDE. As outras contas não serão alteradas. "
+                "O token não será revogado no GitHub."
+            ),
+            sim="Excluir conta",
+            nao="Cancelar",
+            parent=self,
+        ):
+            return
+        if not config_github().remover_conta(login):
+            self._gh_status_lbl.setText(
+                "A conta não foi encontrada na lista salva."
+            )
+            self._gh_status_lbl.show()
+            return
+        self._gh_repos_generation += 1
+        self._atualizar_estado_github()
+        self._resetar_lista_repositorios()
+        self._gh_status_lbl.setText(
+            f"Conta @{login} removida deste dispositivo."
+        )
+        self._gh_status_lbl.show()
+        self._gh_btn_carregar.setText("  ↓  Carregar repositórios")
+        self._gh_btn_carregar.show()
+        self.conta_github_alterada.emit()
+
+    def _alternar_form_token_github(self):
+        if self._gh_form_token.isVisible():
+            self._gh_form_token.hide()
+            return
+        self._gh_form_token.show()
+        self._gh_campo_token.setFocus()
+
+    def _abrir_guia_token_github(self):
+        from COMPARTILHADO_.UTILITARIOS.guia_token_github import (
+            mostrar_guia_token_github,
+        )
+
+        mostrar_guia_token_github(parent=self)
+
+    def _conectar_token_github(self):
+        token = self._gh_campo_token.text().strip()
+        if not token:
+            self._gh_status_lbl.setText("Cole um token pessoal do GitHub.")
+            self._gh_status_lbl.show()
+            self._gh_campo_token.setFocus()
+            return
+        if _em_thread is None or GerenciadorAuth is None:
+            self._gh_status_lbl.setText(
+                "A autenticação GitHub não está disponível nesta instalação."
+            )
+            self._gh_status_lbl.show()
+            return
+
+        self._gh_btn_validar_token.setEnabled(False)
+        self._gh_btn_guia_token.setEnabled(False)
+        self._gh_campo_token.setEnabled(False)
+        ponte = _em_thread(
+            lambda: GerenciadorAuth.conectar_token_manual(token),
+            self._ao_token_github_conectado,
+            self,
+        )
+        self._gh_pontes.append(ponte)
+
+    def _ao_token_github_conectado(self, resultado):
+        self._gh_btn_validar_token.setEnabled(True)
+        self._gh_btn_guia_token.setEnabled(True)
+        self._gh_campo_token.setEnabled(True)
+        self._gh_campo_token.clear()
+        if not isinstance(resultado, dict) or not resultado.get("ok"):
+            mensagem = (
+                resultado.get("erro", "O token não pôde ser validado.")
+                if isinstance(resultado, dict)
+                else "O token não pôde ser validado."
+            )
+            self._gh_status_lbl.setText(mensagem)
+            self._gh_status_lbl.show()
+            return
+
+        login = str(resultado.get("login") or "").strip()
+        self._gh_form_token.hide()
+        self._gh_repos_generation += 1
+        self._atualizar_estado_github()
+        self._resetar_lista_repositorios()
+        self._gh_status_lbl.setText(
+            f"Conta ativa: @{login}. Clique em «Carregar repositórios»."
+        )
+        self._gh_status_lbl.show()
+        self._gh_btn_carregar.setText("  ↓  Carregar repositórios")
+        self._gh_btn_carregar.show()
+        self.conta_github_alterada.emit()
 
     def _resetar_lista_repositorios(self):
         self._gh_scroll.hide()

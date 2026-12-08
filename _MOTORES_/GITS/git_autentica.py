@@ -16,7 +16,14 @@ _ARQ = "git_autentica.py"
 _CLIENT_ID = "Ov23ligOtXutc2fHkw9W"
 # ``delete_repo`` não é concedido pelo escopo ``repo``. Ele precisa ser
 # solicitado explicitamente para a ação destrutiva de apagar um repositório.
-_ESCOPO    = "repo,delete_repo,read:user,user:email,workflow"
+ESCOPOS_GITHUB_COMPLETOS = (
+    "repo",
+    "workflow",
+    "delete_repo",
+    "read:user",
+    "user:email",
+)
+_ESCOPO = ",".join(ESCOPOS_GITHUB_COMPLETOS)
 
 _URL_DEVICE  = "https://github.com/login/device/code"
 _URL_TOKEN   = "https://github.com/login/oauth/access_token"
@@ -204,7 +211,7 @@ class GerenciadorAuth:
         config = config_github()
         login = usuario["login"]
         nome = usuario.get("name", "") or login
-        config.registrar_sessao(token, login, nome)
+        config.registrar_sessao(token, login, nome, usuario)
 
         log.ok(
             _ARQ,
@@ -286,6 +293,28 @@ class GerenciadorAuth:
                 "ok": False,
                 "erro": "O GitHub não conseguiu validar esse token.",
             }
+
+    @staticmethod
+    def conectar_token_manual(token: str) -> dict:
+        """Valida e ativa um token na fonte central de contas da IDE."""
+        resultado = GerenciadorAuth.validar_token_manual(token)
+        if not resultado.get("ok"):
+            return resultado
+
+        usuario = resultado.get("usuario") or {}
+        login = str(usuario.get("login") or "").strip()
+        if not login:
+            return {
+                "ok": False,
+                "erro": "O GitHub não identificou a conta do token.",
+            }
+
+        nome = str(usuario.get("name") or login).strip() or login
+        config_github().registrar_sessao(
+            token.strip(), login, nome, usuario
+        )
+        resultado.update({"login": login, "nome": nome})
+        return resultado
 
     @staticmethod
     def _buscar_usuario(token: str) -> dict | None:

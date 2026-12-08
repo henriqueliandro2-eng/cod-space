@@ -18,7 +18,7 @@ import urllib.request
 import tempfile
 import uuid
 from collections import OrderedDict
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 from pathlib import Path
 from dataclasses import dataclass, field
 from COMPARTILHADO_.processos.processo_sem_console import opcoes_processo_sem_console
@@ -3331,6 +3331,29 @@ class GerenciadorGit:
         """
         return self._executar_autenticado(args, pasta, token)
 
+    @staticmethod
+    def _url_eh_github(url: str) -> bool:
+        texto = str(url or "").strip()
+        if re.match(r"^git@github\.com:", texto, re.IGNORECASE):
+            return True
+        try:
+            return (urlsplit(texto).hostname or "").casefold() == "github.com"
+        except ValueError:
+            return False
+
+    def _operacao_usa_github(self, args: list[str], pasta: str | None) -> bool:
+        if any(self._url_eh_github(str(arg)) for arg in args):
+            return True
+        if pasta and "origin" in args:
+            remoto = self._executar(
+                ["remote", "get-url", "origin"],
+                pasta,
+                {"GIT_TERMINAL_PROMPT": "0"},
+                timeout=10,
+            )
+            return remoto.ok and self._url_eh_github(remoto.saida)
+        return False
+
     def _executar_autenticado(
         self,
         args: list[str],
@@ -3345,7 +3368,8 @@ class GerenciadorGit:
         o processo filho. Ele não entra na URL, nos argumentos nem no remoto
         persistido em `.git/config`.
         """
-        if not token:
+        usa_github = self._operacao_usa_github(args, pasta)
+        if not usa_github:
             return self._executar(
                 args,
                 pasta,
@@ -3353,38 +3377,68 @@ class GerenciadorGit:
                 timeout=timeout,
                 cancel_event=cancel_event,
             )
+        from .git_config import config_github
+
+        sessao = config_github()
+        token = sessao.token if sessao.esta_logado() else ""
 
         credencial_path = ""
         try:
-            with tempfile.NamedTemporaryFile(
-                mode="w",
-                encoding="utf-8",
-                prefix="hen_git_",
-                suffix=".credentials",
-                delete=False,
-            ) as credencial:
-                credencial.write(
-                    "https://x-access-token:"
-                    f"{quote(token, safe='')}@github.com\n"
-                )
-                credencial_path = credencial.name
-            try:
-                os.chmod(credencial_path, 0o600)
-            except OSError:
-                pass
+            if token:
+                with tempfile.NamedTemporaryFile(
+                    mode="w",
+                    encoding="utf-8",
+                    prefix="hen_git_",
+                    suffix=".credentials",
+                    delete=False,
+                ) as credencial:
+                    credencial.write(
+                        "https://x-access-token:"
+                        f"{quote(token, safe='')}@github.com\n"
+                    )
+                    credencial_path = credencial.name
+                try:
+                    os.chmod(credencial_path, 0o600)
+                except OSError:
+                    pass
 
-            helper = f'credential.helper=store --file="{credencial_path}"'
+            configuracoes = [
+                "-c",
+                "credential.helper=",
+                "-c",
+                "http.https://github.com/.extraheader=",
+                "-c",
+                "url.https://github.com/.insteadOf=git@github.com:",
+                "-c",
+                "url.https://github.com/.insteadOf=ssh://git@github.com/",
+            ]
+            if credencial_path:
+                configuracoes.extend([
+                    "-c",
+                    f'credential.helper=store --file="{credencial_path}"',
+                ])
             resultado = self._executar(
-                ["-c", helper, *args],
+                [*configuracoes, *args],
                 pasta,
                 {"GIT_TERMINAL_PROMPT": "0"},
                 timeout=timeout,
                 cancel_event=cancel_event,
             )
+            texto_credencial = quote(token, safe="") if token else ""
+            def _ocultar_credencial(texto: str) -> str:
+                texto = str(texto or "")
+                if token:
+                    texto = texto.replace(token, "[credencial omitida]")
+                if texto_credencial:
+                    texto = texto.replace(
+                        texto_credencial, "[credencial omitida]"
+                    )
+                return texto
+
             return ResultadoGit(
                 ok=resultado.ok,
-                saida=resultado.saida.replace(token, "[credencial omitida]"),
-                erro=resultado.erro.replace(token, "[credencial omitida]"),
+                saida=_ocultar_credencial(resultado.saida),
+                erro=_ocultar_credencial(resultado.erro),
             )
         finally:
             if credencial_path:

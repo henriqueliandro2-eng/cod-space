@@ -305,6 +305,7 @@ class GitUIProjeto(QWidget):
         self._cb_fechar_projeto = None
         self._cb_sair           = None
         self._cb_abrir_conta_token = None
+        self._cb_conta_trocada = None
         self._cb_recriar_tela = None
         self._painel_terminal = None
         self._painel_terminal_destruido = False
@@ -320,6 +321,9 @@ class GitUIProjeto(QWidget):
 
     def set_callback_abrir_conta_token(self, fn):
         self._cb_abrir_conta_token = fn
+
+    def set_callback_conta_trocada(self, fn):
+        self._cb_conta_trocada = fn
 
     def set_callback_recriar_tela(self, fn):
         self._cb_recriar_tela = fn
@@ -687,6 +691,29 @@ class GitUIProjeto(QWidget):
             conectar = menu.addAction("Conectar repositório existente")
             conectar.triggered.connect(self._acao_trocar_repo)
 
+        contas = config_github().contas()
+        if contas:
+            menu.addSeparator()
+            trocar_conta = menu.addMenu("Trocar conta GitHub")
+            for conta in contas:
+                login = conta["login"]
+                nome = conta.get("nome") or login
+                acao_conta = trocar_conta.addAction(f"@{login} — {nome}")
+                acao_conta.setCheckable(True)
+                acao_conta.setChecked(login == config_github().login)
+                acao_conta.triggered.connect(
+                    lambda _checked=False, conta_login=login:
+                    self._trocar_conta_github(conta_login)
+                )
+            excluir_conta = menu.addMenu("Excluir conta cadastrada")
+            for conta in contas:
+                login = conta["login"]
+                acao_excluir = excluir_conta.addAction(f"Excluir @{login}")
+                acao_excluir.triggered.connect(
+                    lambda _checked=False, conta_login=login:
+                    self._excluir_conta_github(conta_login)
+                )
+
         if config_github().esta_logado():
             menu.addSeparator()
             sair = menu.addAction("Sair da conta")
@@ -696,6 +723,39 @@ class GitUIProjeto(QWidget):
         menu.exec(self._lbl_projeto.mapToGlobal(
             self._lbl_projeto.rect().bottomLeft()
         ))
+
+    def _trocar_conta_github(self, login: str) -> None:
+        if not config_github().ativar_conta(login):
+            self._terminal.erro("Conta salva não encontrada.")
+            return
+        if self._cb_conta_trocada:
+            self._cb_conta_trocada()
+        else:
+            self.atualizar_conta()
+        self._terminal.ok(f"Conta ativa: @{login}")
+
+    def _excluir_conta_github(self, login: str) -> None:
+        if not HenPopup.confirmar(
+            "Excluir conta cadastrada",
+            f"Excluir a conta @{login} deste dispositivo?",
+            informativo=(
+                "Somente o token e os dados salvos desta conta serão removidos "
+                "da hen-IDE. As outras contas não serão alteradas. "
+                "O token não será revogado no GitHub."
+            ),
+            sim="Excluir conta",
+            nao="Cancelar",
+            parent=self,
+        ):
+            return
+        if not config_github().remover_conta(login):
+            self._terminal.erro("A conta não foi encontrada na lista salva.")
+            return
+        if self._cb_conta_trocada:
+            self._cb_conta_trocada()
+        else:
+            self.atualizar_conta()
+        self._terminal.info(f"Conta @{login} removida deste dispositivo.")
 
     def _acao_abrir_github(self):
         if not self._caminho:
@@ -782,8 +842,13 @@ class GitUIProjeto(QWidget):
             self._terminal.erro(f"Falha ao vincular repositório: {r.erro}")
 
     def _acao_desvincular_repo(self):
+        if not _qobject_valido(self):
+            return
         if not self._caminho or not self._verificar_remoto():
-            self._terminal.info("Este projeto não possui repositório remoto vinculado")
+            if _qobject_valido(self._terminal):
+                self._terminal.info(
+                    "Este projeto não possui repositório remoto vinculado"
+                )
             return
 
         if not HenPopup.confirmar(
@@ -797,12 +862,20 @@ class GitUIProjeto(QWidget):
         ):
             return
 
+        if not _qobject_valido(self):
+            return
         r = self._git.remover_remoto(self._caminho)
+        if not _qobject_valido(self):
+            return
         if r.ok:
-            self._terminal.ok("Repositório desvinculado. Arquivos locais mantidos.")
+            if _qobject_valido(self._terminal):
+                self._terminal.ok(
+                    "Repositório desvinculado. Arquivos locais mantidos."
+                )
             self._atualizar_estado_remoto()
         else:
-            self._terminal.erro(f"Falha ao desvincular: {r.erro}")
+            if _qobject_valido(self._terminal):
+                self._terminal.erro(f"Falha ao desvincular: {r.erro}")
 
     def _acao_criar_repo(self):
         token = config_github().token
@@ -2237,9 +2310,11 @@ class GitUIProjeto(QWidget):
         return bool(self._url_origin())
 
     def _atualizar_acoes_repositorio(self, tem_remoto: bool) -> None:
-        self._lbl_projeto.setEnabled(bool(self._caminho))
+        if _qobject_valido(getattr(self, "_lbl_projeto", None)):
+            self._lbl_projeto.setEnabled(bool(self._caminho))
         if not tem_remoto:
-            self._lbl_projeto.setText("Nenhum repositório ▾")
+            if _qobject_valido(getattr(self, "_lbl_projeto", None)):
+                self._lbl_projeto.setText("Nenhum repositório ▾")
 
     def _garantir_git_local(self, caminho: str) -> tuple[bool, str]:
         if self._git.eh_repositorio_git(caminho):
@@ -2260,42 +2335,63 @@ class GitUIProjeto(QWidget):
         """
         Atualiza indicadores de conexão no painel GitHub do terminal central.
         """
+        if not _qobject_valido(self):
+            return False
+
         cfg   = config_github()
         login = cfg.login or ""
         url_origin = self._url_origin()
         tem_remoto = bool(url_origin)
-        self._btn_apagar_git_local.setEnabled(
-            bool(
-                self._caminho
-                and self._git.eh_repositorio_git(self._caminho)
+        botao_apagar = getattr(self, "_btn_apagar_git_local", None)
+        if _qobject_valido(botao_apagar):
+            botao_apagar.setEnabled(
+                bool(
+                    self._caminho
+                    and self._git.eh_repositorio_git(self._caminho)
+                )
             )
-        )
-        self._lbl_projeto.setText(
-            f"{formatar_rotulo_repositorio(url_origin)} ▾"
-        )
-        self._lbl_projeto.setToolTip(url_origin or "Nenhum remote origin configurado.")
+        rotulo_projeto = getattr(self, "_lbl_projeto", None)
+        if _qobject_valido(rotulo_projeto):
+            rotulo_projeto.setText(
+                f"{formatar_rotulo_repositorio(url_origin)} ▾"
+            )
+            rotulo_projeto.setToolTip(
+                url_origin or "Nenhum remote origin configurado."
+            )
         self._atualizar_acoes_repositorio(tem_remoto)
 
-        self._gh_lbl_usuario.setText(f"@{login}" if login else "não logado")
+        lbl_usuario = getattr(self, "_gh_lbl_usuario", None)
+        if _qobject_valido(lbl_usuario):
+            lbl_usuario.setText(f"@{login}" if login else "não logado")
+        lbl_estado = getattr(self, "_gh_lbl_estado", None)
+        lbl_repo_url = getattr(self, "_gh_lbl_repo_url", None)
+        botao_enviar = getattr(self, "_btn_enviar", None)
+        botao_atualizar = getattr(self, "_btn_atualizar", None)
         if tem_remoto:
-            self._gh_lbl_estado.setText("conectado ao GitHub")
-            self._gh_lbl_estado.setStyleSheet(
-                "font-size:10px; color:#4ec994; padding:2px 8px 8px 8px;"
-            )
-            self._btn_enviar.setEnabled(False)
-            self._btn_atualizar.setEnabled(bool(cfg.token))
-            url_limpa = url_origin
-            import re as _re
-            url_limpa = _re.sub(r"https://[^@]+@", "https://", url_limpa)
-            self._gh_lbl_repo_url.setText(url_limpa)
+            if _qobject_valido(lbl_estado):
+                lbl_estado.setText("conectado ao GitHub")
+                lbl_estado.setStyleSheet(
+                    "font-size:10px; color:#4ec994; padding:2px 8px 8px 8px;"
+                )
+            if _qobject_valido(botao_enviar):
+                botao_enviar.setEnabled(False)
+            if _qobject_valido(botao_atualizar):
+                botao_atualizar.setEnabled(bool(cfg.token))
+            url_limpa = re.sub(r"https://[^@]+@", "https://", url_origin)
+            if _qobject_valido(lbl_repo_url):
+                lbl_repo_url.setText(url_limpa)
         else:
-            self._gh_lbl_estado.setText("sem repositório remoto")
-            self._gh_lbl_estado.setStyleSheet(
-                "font-size:10px; color:#e06c75; padding:2px 8px 8px 8px;"
-            )
-            self._btn_enviar.setEnabled(False)
-            self._btn_atualizar.setEnabled(False)
-            self._gh_lbl_repo_url.setText("Nenhum repositório")
+            if _qobject_valido(lbl_estado):
+                lbl_estado.setText("sem repositório remoto")
+                lbl_estado.setStyleSheet(
+                    "font-size:10px; color:#e06c75; padding:2px 8px 8px 8px;"
+                )
+            if _qobject_valido(botao_enviar):
+                botao_enviar.setEnabled(False)
+            if _qobject_valido(botao_atualizar):
+                botao_atualizar.setEnabled(False)
+            if _qobject_valido(lbl_repo_url):
+                lbl_repo_url.setText("Nenhum repositório")
         self._atualizar_rotulo_conta_lateral(url_origin=url_origin)
         return tem_remoto
 
@@ -2306,10 +2402,15 @@ class GitUIProjeto(QWidget):
         self,
         url_origin: str | None = None,
     ) -> None:
+        if not _qobject_valido(self):
+            return
+        lbl_conta = getattr(self, "_lbl_conta_lateral", None)
+        if not _qobject_valido(lbl_conta):
+            return
         cfg = config_github()
         logado = cfg.esta_logado()
         login = str(cfg.login or "").strip() if logado else ""
-        self._lbl_conta_lateral.setText(formatar_rotulo_conta(logado, login))
+        lbl_conta.setText(formatar_rotulo_conta(logado, login))
         if logado:
             cor = tema_global().cor("interface.botao_padrao_texto", VERDE)
         else:
@@ -2318,11 +2419,11 @@ class GitUIProjeto(QWidget):
                 COR_GIT_TEXTO_NEUTRO,
             )
         fundo = tema_global().cor("interface.fundo_painel", "#0d0d0d")
-        self._lbl_conta_lateral.setStyleSheet(
+        lbl_conta.setStyleSheet(
             f"font-size:10px; font-weight:bold; color:{cor}; "
             f"padding:0 8px 4px 8px; background:{fundo};"
         )
-        self._lbl_conta_lateral.setToolTip(
+        lbl_conta.setToolTip(
             formatar_tooltip_conta(
                 logado,
                 login,

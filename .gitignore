@@ -23,6 +23,8 @@ teste/
 .hen/executavel/
 dist/
 tests/
+!tests/
+!tests/*.py
 
 #------------ ARQUIVOS
 Rasc.py

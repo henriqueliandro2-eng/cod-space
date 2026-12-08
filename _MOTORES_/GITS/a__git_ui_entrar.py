@@ -3,7 +3,7 @@ import threading
 from PySide6.QtCore import Qt, Signal, QTimer, QObject
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel,
-    QPushButton, QLineEdit, QFrame,
+    QPushButton, QLineEdit, QFrame, QMenu,
 )
 from CONFIGURA_.gerenciador_tema import tema_global
 from CONFIGURA_ import ( VERDE, COR_SINTAXE_VARIAVEL_ESPECIAL, COR_FALLBACK)
@@ -11,6 +11,7 @@ from .git_terminal import GitTerminal
 from .git_config    import config_github
 from .git_autentica import GerenciadorAuth
 from .git_gerente   import GerenciadorGit
+from COMPARTILHADO_.UTILITARIOS.hen_pou_pap import henPopup as HenPopup
 from LOG_.log import log
 _ARQ = "a__git_ui_entrar.py"
 
@@ -288,6 +289,10 @@ class GitUIEntrar(QWidget):
         lbl.setStyleSheet("font-size:11px; font-weight:bold; color:#484f58;")
         lay_cab.addWidget(lbl)
         lay_cab.addStretch()
+        self._btn_contas = QPushButton()
+        self._btn_contas.setCursor(Qt.PointingHandCursor)
+        self._btn_contas.clicked.connect(self._abrir_menu_contas)
+        lay_cab.addWidget(self._btn_contas)
         raiz.addWidget(cab)
 
         # Corpo
@@ -340,6 +345,7 @@ class GitUIEntrar(QWidget):
 
         lay_corpo.addStretch()
         raiz.addWidget(corpo, 1)
+        self._atualizar_contas()
 
     # ── Ações ─────────────────────────────────────────────────────────
 
@@ -386,6 +392,68 @@ class GitUIEntrar(QWidget):
     def focar_token(self):
         self._campo_token.setFocus()
 
+    def _atualizar_contas(self):
+        contas = config_github().contas()
+        self._btn_contas.setText(f"Contas ({len(contas)}) ▾")
+        self._btn_contas.setVisible(bool(contas))
+
+    def _abrir_menu_contas(self):
+        cfg = config_github()
+        contas = cfg.contas()
+        if not contas:
+            return
+        menu = QMenu(self)
+        for conta in contas:
+            login = conta["login"]
+            nome = conta.get("nome") or login
+            acao = menu.addAction(f"Usar @{login} — {nome}")
+            acao.setCheckable(True)
+            acao.setChecked(login == cfg.login)
+            acao.triggered.connect(
+                lambda _checked=False, conta_login=login:
+                self._selecionar_conta(conta_login)
+            )
+        menu.addSeparator()
+        submenu_excluir = menu.addMenu("Excluir conta cadastrada")
+        for conta in contas:
+            login = conta["login"]
+            excluir = submenu_excluir.addAction(f"Excluir @{login}")
+            excluir.triggered.connect(
+                lambda _checked=False, conta_login=login:
+                self._excluir_conta(conta_login)
+            )
+        menu.exec(
+            self._btn_contas.mapToGlobal(
+                self._btn_contas.rect().bottomLeft()
+            )
+        )
+
+    def _selecionar_conta(self, login: str):
+        if not config_github().ativar_conta(login):
+            self._terminal.erro("Conta salva não encontrada.")
+            return
+        self._ao_autenticado()
+
+    def _excluir_conta(self, login: str):
+        if not HenPopup.confirmar(
+            "Excluir conta cadastrada",
+            f"Excluir a conta @{login} deste dispositivo?",
+            informativo=(
+                "Somente o token e os dados salvos desta conta serão removidos "
+                "da hen-IDE. As outras contas não serão alteradas. "
+                "O token não será revogado no GitHub."
+            ),
+            sim="Excluir conta",
+            nao="Cancelar",
+            parent=self,
+        ):
+            return
+        if not config_github().remover_conta(login):
+            self._terminal.erro("A conta não foi encontrada na lista salva.")
+            return
+        self._atualizar_contas()
+        self._terminal.info(f"Conta @{login} removida deste dispositivo.")
+
     def _ao_conectar_token(self):
         token = self._campo_token.text().strip()
         if not token:
@@ -398,7 +466,7 @@ class GitUIEntrar(QWidget):
         self._campo_token.setEnabled(False)
 
         def _validar():
-            return GerenciadorAuth.validar_token_manual(token)
+            return GerenciadorAuth.conectar_token_manual(token)
 
         def _concluido(resultado):
             self._btn_conectar_token.setEnabled(True)
@@ -414,13 +482,10 @@ class GitUIEntrar(QWidget):
                 self._terminal.erro(mensagem)
                 return
 
-            usuario = resultado.get("usuario") or {}
-            login = str(usuario.get("login") or "").strip()
+            login = str(resultado.get("login") or "").strip()
             if not login:
                 self._terminal.erro("O GitHub não identificou a conta do token.")
                 return
-            nome = str(usuario.get("name") or login)
-            config_github().registrar_sessao(token, login, nome)
             log.ok(_ARQ, "_ao_conectar_token", f"token validado para @{login}")
             self._ao_autenticado()
 
@@ -428,6 +493,7 @@ class GitUIEntrar(QWidget):
         self._pontes.append(ponte)
 
     def _ao_autenticado(self):
+        self._atualizar_contas()
         self._device.setVisible(False)
         cfg  = config_github()
         nome = cfg.nome or cfg.login

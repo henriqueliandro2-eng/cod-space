@@ -21,6 +21,10 @@ RESPONSABILIDADES
 • Exibir o estado da sessão GitHub na coluna central sem exigir autenticação para
   abrir ou criar projetos locais.
 • Permitir login opcional, troca entre contas salvas, adição de conta e logout.
+• Validar token pessoal na Tela Inicial e gravar a conta no mesmo gerenciador
+  central usado pelo painel Git e pelo Release.
+• Permitir selecionar qualquer conta salva e excluir uma conta local específica,
+  com confirmação e sem alterar os demais perfis.
 • Listar repositórios públicos e privados da conta GitHub ativa para clone.
 • Buscar interpretadores Python somente quando solicitado.
 • Criar a venv do projeto com o interpretador escolhido.
@@ -213,7 +217,9 @@ INTEGRAÇÕES
 • COMPARTILHADO_.UTILITARIOS.loading_overlay fornece o overlay de clone e criação de venv.
 • _MOTORES_.GITS fornece o token usado ao carregar repositórios GitHub.
   Também fornece config_github(), _PainelDeviceFlow, GitHubAPI e GerenciadorGit
-  para manter uma única sessão e uma única operação segura de clone.
+  para manter uma única sessão e uma única operação segura de clone. A ação de
+  troca/entrada/saída de conta emite conta_github_alterada para atualizar o
+  painel Git da MainWindow já aberta.
 • main_window.MainWindow é o destino do processo iniciado pelo lançador.
 • COMPARTILHADO_.THREAD.thread_segura é a base dos workers Python e venv.
 
@@ -240,6 +246,12 @@ REGRAS
 • A autenticação GitHub é opcional; nenhum projeto local depende de sessão ativa.
 • O token não pode ser colocado em URL, argumento de processo, remoto persistido
   ou log; operações Git autenticadas usam credencial temporária isolada.
+• O botão de token abre a página do GitHub com `repo`, `workflow`, `delete_repo`,
+  `read:user` e `user:email` preselecionados. O token é validado no GitHub antes
+  de ativar a conta; Release usa a conta ativa e não salva token em release.json.
+• Cada conta tem token e metadados próprios; excluir uma conta remove somente
+  esse perfil. Se ela estiver ativa, a IDE desconecta sem escolher outra conta
+  automaticamente.
 • A pasta de destino e o interpretador são escolhidos somente na página principal
   da JanelaPicker. A página Novo Projeto apenas exibe um resumo e usa esses
   valores; não deve repetir navegadores, lista de Pythons ou campos editáveis.

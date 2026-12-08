@@ -3,7 +3,11 @@ from __future__ import annotations
 
 from html import escape
 
-URL_TOKEN_GITHUB = "https://github.com/settings/tokens/new"
+URL_TOKEN_GITHUB = (
+    "https://github.com/settings/tokens/new"
+    "?description=hen-IDE"
+    "&scopes=repo,workflow,delete_repo,read:user,user:email"
+)
 
 
 def mostrar_guia_token_github(
@@ -35,13 +39,15 @@ def mostrar_guia_token_github(
         "&nbsp;&nbsp;• <code>delete_repo</code>: apagar repositórios remotos "
         "a partir da IDE.<br>"
         "4. Clique em <b>Generate token</b>, copie o token gerado "
-        "(normalmente começa com <code>ghp_</code>) e cole-o na tela Git → Conta."
+        "(normalmente começa com <code>ghp_</code>) e cole-o na tela inicial "
+        "ou em Git → Conta."
     )
     if ausentes:
         texto += (
             "<br><br><b>Permissões ausentes no token atual:</b> "
             + ", ".join(f"<code>{escape(escopo)}</code>" for escopo in ausentes)
-            + ". Gere um token com essas permissões e cole-o na tela Git → Conta."
+            + ". Gere um token com essas permissões e cole-o na tela inicial "
+            "ou em Git → Conta."
         )
     informativo = (
         "Um token sem validade continua ativo até ser revogado. Trate-o como "
