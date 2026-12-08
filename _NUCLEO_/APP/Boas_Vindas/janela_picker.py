@@ -49,6 +49,7 @@ from CONFIGURA_ import (
 )
 from CONFIGURA_.gerenciador_tema import tema_global
 from CONFIGURA_.gerenciador_perfil import obter_nome_usuario
+from LOG_.log import log
 from _NUCLEO_.APP.utilitarios_perfil import gerar_saudacao
 from _NUCLEO_.APP.motor_loader import (
     CATALOGO_MOTORES,
@@ -71,7 +72,12 @@ try:
     from _MOTORES_.GITS.git_config import config_github
     from _MOTORES_.GITS.git_terminal import GitTerminal
     from _MOTORES_.GITS.git_ui_utils import _em_thread
-except ModuleNotFoundError as exc:
+except ImportError as exc:
+    log.excecao(
+        "janela_picker.py",
+        "import_github",
+        f"Falha ao importar o painel Git/GitHub: {exc}",
+    )
     if exc.name == "_MOTORES_":
         raise
     if exc.name and exc.name.split(".", 1)[0] in {
@@ -79,7 +85,7 @@ except ModuleNotFoundError as exc:
         "LOG_",
     }:
         raise
-    _GIT_INDISPONIVEL = exc.name or "dependência desconhecida"
+    _GIT_INDISPONIVEL = str(exc) or exc.name or "dependência desconhecida"
     _PainelDeviceFlow = None
     GerenciadorAuth = None
     config_github = None
