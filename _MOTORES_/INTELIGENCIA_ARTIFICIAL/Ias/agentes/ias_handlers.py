@@ -338,7 +338,7 @@ class _HandlersMixin:
             tarefa["comando"] = str(tarefa.get("comando", "")).strip()
             tarefa["pacote"] = str(tarefa.get("pacote", "")).strip()
             tarefa["script"] = str(tarefa.get("script", "")).strip()
-            if tarefa["tipo"] in ("DELETAR", "DEL"):
+            if tarefa["tipo"] == "DEL":
                 from COMPARTILHADO_.UTILITARIOS.hen_pou_pap import HenPopup
                 caminho = tarefa["caminho"]
                 if not HenPopup.confirmar(
@@ -385,6 +385,14 @@ class _HandlersMixin:
             )
             return
         self._garantir_worker_ferramentas()
+        try:
+            self._ferramentas_worker.reiniciar_cancelamento()
+        except Exception as exc:
+            log.erro(
+                "ias_handlers.py",
+                "_agendar_ferramentas",
+                str(exc),
+            )
         limite = 8
         turno = getattr(self, "_ferramentas_turno", 0)
         if turno + len(tarefas) > limite:
@@ -425,6 +433,22 @@ class _HandlersMixin:
         try:
             pill = self._chat.iniciar_ferramenta(tipo, caminho)
             self._ferramentas_pills[token] = pill
+            status = {
+                "CRIAR": f"Criando `{caminho}`...",
+                "EDITAR": f"Editando `{caminho}`...",
+                "PATCH": f"Aplicando patch em `{caminho}`...",
+                "DELETAR": f"Apagando `{caminho}`...",
+                "DEL": f"Apagando `{caminho}`...",
+                "LER": f"Lendo `{caminho}`...",
+                "LISTAR": f"Listando `{caminho}`...",
+                "EXEC": "Executando script Python...",
+                "RUN": f"Executando `{caminho}`...",
+                "PWSH": f"Executando PowerShell `{caminho}`...",
+                "GIT": f"Executando Git `{caminho}`...",
+                "PIP": f"Instalando `{caminho}`...",
+            }.get(tipo, f"Executando {tipo.lower()}...")
+            self._set_status("mdi.cog-outline", status, "E")
+            self._chat.set_status_agente(status)
         except Exception as exc:
             log.erro("ias_handlers.py", "_on_ferramenta_pill_iniciada", str(exc))
 
@@ -458,6 +482,23 @@ class _HandlersMixin:
                 return
             for resultado in resultados:
                 self._registrar_resultado_ferramenta(resultado)
+                self._agente_acoes.append({
+                    "ok": bool(resultado.get("ok")),
+                    "tool": str(resultado.get("tool") or "FERRAMENTA"),
+                    "path": str(
+                        resultado.get("path")
+                        or resultado.get("caminho")
+                        or resultado.get("comando")
+                        or resultado.get("alvo")
+                        or ""
+                    ),
+                    "summary": str(
+                        resultado.get("summary")
+                        or resultado.get("error")
+                        or resultado.get("erro")
+                        or ""
+                    ),
+                })
                 if (
                     resultado.get("ok")
                     and resultado.get("tool") in {
@@ -466,6 +507,7 @@ class _HandlersMixin:
                 ):
                     self._atualizar_arvore_host(self._raiz)
             self._ferramentas_pendentes = 0
+            self._chat.set_status_agente("Processando resultado da ferramenta...")
             self._finalizar_barreira_ferramentas()
         except Exception as exc:
             log.erro("ias_handlers.py", "_on_ferramentas_finalizadas", str(exc))

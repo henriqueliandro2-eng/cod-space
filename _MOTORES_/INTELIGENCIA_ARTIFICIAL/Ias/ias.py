@@ -496,6 +496,7 @@ class _PillFerramenta(QWidget):
         "EXEC":    "mdi.code-tags",
     }
     _SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
+    abrir_arquivo_solicitado = Signal(str)
 
     def __init__(self, cmd: str, arg: str, parent=None):
         super().__init__(parent)
@@ -519,7 +520,7 @@ class _PillFerramenta(QWidget):
         row = QFrame()
         row.setStyleSheet("background:transparent; border:none;")
         row.setCursor(Qt.PointingHandCursor)
-        row.mousePressEvent = lambda _e: self._toggle()
+        row.mousePressEvent = lambda _e: self._clicar()
         rl = QHBoxLayout(row)
         rl.setContentsMargins(0, 2, 0, 2)
         rl.setSpacing(5)
@@ -668,6 +669,12 @@ class _PillFerramenta(QWidget):
                 self._btn_tog.setText("▾" if self._aberto else "▸")
         except RuntimeError:
             pass
+
+    def _clicar(self) -> None:
+        if self._cmd in {"CRIAR", "EDITAR", "PATCH", "LER"}:
+            self.abrir_arquivo_solicitado.emit(self._arg)
+        else:
+            self._toggle()
 
 
 # ── Handle de ferramenta para _BarraStatus ────────────────────────────────────
@@ -1955,6 +1962,8 @@ class _BolhaPip(QFrame):
 # ── Scroll ────────────────────────────────────────────────────────────────────
 
 class _Scroll(QScrollArea):
+    abrir_arquivo_solicitado = Signal(str)
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWidgetResizable(True)
@@ -2008,12 +2017,17 @@ class _Scroll(QScrollArea):
 
     def iniciar_ferramenta(self, cmd: str, arg: str):
         """Roteia para _BarraStatus ativa ou cria _PillFerramenta standalone."""
-        if self._status_bar is not None:
+        if self._status_bar is not None and cmd.upper() not in {
+            "CRIAR", "EDITAR", "PATCH", "LER"
+        }:
             try:
                 return self._status_bar.adicionar_ferramenta(cmd, arg)
             except RuntimeError:
                 self._status_bar = None
         p = _PillFerramenta(cmd, arg)
+        p.abrir_arquivo_solicitado.connect(
+            self.abrir_arquivo_solicitado
+        )
         self._lay.insertWidget(self._lay.count() - 1, p)
         self._fim()
         return p
@@ -2311,6 +2325,7 @@ class PainelChat(QFrame):
     parar_ia                 = Signal()      # stop: interrompe o IAWorker ativo
     pip_install_solicitado   = Signal(str)  # nome do pacote a instalar
     hen_solicitado          = Signal()      # revisão manual da última resposta
+    abrir_arquivo_solicitado = Signal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -2331,6 +2346,9 @@ class PainelChat(QFrame):
         self._arqs: dict[str, str]      = {}
         self.setAcceptDrops(True)
         self._build()
+        self._scroll.abrir_arquivo_solicitado.connect(
+            self.abrir_arquivo_solicitado
+        )
 
     # ⚠️  função grande (101 linhas)
     def _build(self):

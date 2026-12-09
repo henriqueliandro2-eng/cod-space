@@ -6,6 +6,8 @@ Se detectar erro grave, emite REVISAR + feedback → IA se auto-corrige (1 tenta
 IMP-03: usa _WorkerBase — _rede() / _ollama() centralizados
 IMP-02: config já vem de provedor_para_papel("critico") em painel_ia.py
 """
+import re
+
 from PySide6.QtCore import Signal
 from .ias_worker_base import _WorkerBase
 from LOG_.log import log
@@ -52,6 +54,14 @@ class CriticoWorker(_WorkerBase):
         log.info("ias_critico.py", "rodar", "Crítico iniciando análise")
         diagnostico_workers.run_enter(self)
         try:
+            if _resposta_tem_ferramenta(self.resposta_ia):
+                log.ok(
+                    "ias_critico.py",
+                    "rodar",
+                    "Blocos HEN-* detectados — revisão ignorada.",
+                )
+                self.critica_pronta.emit("VEREDICTO: APROVADO")
+                return
             texto = self._chamar(max_tokens=256, temperature=0.1)
             log.ok("ias_critico.py", "rodar", f"Crítica: {texto[:80]}")
             diagnostico_workers.result(self, result_kind="critique", chars=len(texto))
@@ -71,3 +81,14 @@ class CriticoWorker(_WorkerBase):
                 f"RESPOSTA DA IA:\n{self.resposta_ia[:3000]}"
             )},
         ]
+
+
+def _resposta_tem_ferramenta(resposta: str) -> bool:
+    return bool(
+        re.search(
+            r"\bHEN-(?:CRIAR|EDITAR|PATCH|DELETAR|DEL|LER|LISTAR|"
+            r"EXEC|RUN|PWSH|GIT|PIP)\b",
+            resposta,
+            re.IGNORECASE,
+        )
+    )

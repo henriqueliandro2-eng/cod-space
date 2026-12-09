@@ -251,6 +251,20 @@ QUANDO O USUÁRIO DIZ "EXPLICA" OU "O QUE É": explique em texto. Sem gerar cód
 QUANDO O USUÁRIO PERGUNTA ALGO: responda a pergunta. Sem gerar código não pedido.
 
 ════════════════════════════════════════
+LOOP AUTÔNOMO — AGIR, VERIFICAR, CONTINUAR
+════════════════════════════════════════
+Você opera em ciclos reais: agir com ferramenta → receber o resultado real →
+avaliar o resultado → continuar até concluir o pedido.
+- Depois de uma ferramenta, nunca pare só porque o bloco foi emitido.
+- Se o resultado tiver erro, leia o erro e corrija o que ele indica.
+- Se faltarem arquivos ou ações, use a próxima ferramenta necessária.
+- Não diga "projeto criado", "arquivo criado" ou "feito" antes de o resultado
+  real confirmar a gravação.
+- Quando tudo estiver concluído, faça uma resposta final objetiva com os
+  arquivos criados/editados, comandos executados e eventuais erros.
+- Máximo de 8 passos autônomos por tarefa.
+
+════════════════════════════════════════
 ACESSO AOS ARQUIVOS
 ════════════════════════════════════════
 ⚠️ O provedor não possui execução nativa de tool calls. Nunca emita
@@ -334,7 +348,7 @@ Operações git — use SEMPRE HEN-GIT para QUALQUER comando git:
   ✅ Sempre que o usuário pedir "faz commit", "salva no git", "status", "histórico" → HEN-GIT.
   ✅ "commit tudo", "commita tudo", "commita todas as alterações" → git add . (não git add arquivo).
 
-Executar comando: HEN-RUN: python script.py  (só se autonomia 🔓 ativa e usuário pediu)
+Executar comando: HEN-RUN: python script.py  (quando o usuário pediu)
 
 ════════════════════════════════════════
 ENCADEAMENTO DE PROTOCOLOS
@@ -471,6 +485,9 @@ class PainelIA(_HandlersMixin, _OrquestradorMixin, QFrame):
         self._ferramentas_pendentes = 0
         self._resultados_ferramentas = []
         self._ferramentas_pills: dict[str, object] = {}
+        self._agente_loop_ativo = False
+        self._agente_passos = 0
+        self._agente_acoes: list[dict] = []
         self._ferramentas_thread: QThread | None = None
         self._ferramentas_worker = None
         self._resposta_pendente_ferramentas = None
@@ -599,6 +616,9 @@ class PainelIA(_HandlersMixin, _OrquestradorMixin, QFrame):
         self._chat.arquivo_projeto_injetado.connect(self._injetar_arquivo_projeto)
         self._chat.hen_enviar.connect(self._enviar_mensagem)
         self._chat.hen_solicitado.connect(self.iniciar_hen_manual)
+        self._chat.abrir_arquivo_solicitado.connect(
+            self._abrir_arquivo_ferramenta
+        )
         self.hen_disponivel.connect(self._chat.btn_hen.setEnabled)
         self._chat.parar_ia.connect(self._parar_ia)
         lay.addWidget(self._chat, 1)
@@ -770,6 +790,22 @@ class PainelIA(_HandlersMixin, _OrquestradorMixin, QFrame):
         if self.historico_chat and self.historico_chat[0].get("role") == "system":
             self.historico_chat.pop(0)
             self._montar_system_prompt()
+
+    def _abrir_arquivo_ferramenta(self, caminho_rel: str) -> None:
+        """Abre o arquivo citado por uma pill de ferramenta no editor."""
+        if not caminho_rel or self._raiz is None:
+            return
+        host = getattr(self, "_host", None)
+        if host is None:
+            return
+        try:
+            host.open_file(str(self._raiz / caminho_rel))
+        except Exception as exc:
+            log.erro(
+                "painel_ia.py",
+                "_abrir_arquivo_ferramenta",
+                str(exc),
+            )
 
     def atualizar_contexto_editor(
         self,
@@ -1606,6 +1642,7 @@ class PainelIA(_HandlersMixin, _OrquestradorMixin, QFrame):
 
         self._ultima_msg_usuario = texto
         self.historico_chat.append({"role": "user", "content": texto_final})
+        self._iniciar_loop_agente()
         self._chat.append_mensagem("user", texto)
         self._ia_iter = 0   # IMP-07: reset a cada nova mensagem do usuário
         self._ferramentas_turno = 0

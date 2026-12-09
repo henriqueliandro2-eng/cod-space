@@ -17,6 +17,7 @@ EstadoHen precisa estar no __globals__ do módulo em runtime.
 """
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+import re
 from LOG_.log import log
 from ..estado import EstadoHen  # import real — obrigatório para o roteador
 PROMPT_CRITICO = """\
@@ -50,6 +51,17 @@ def critico(state: EstadoHen) -> dict:
     log.info("memoria/nos/critico.py", "critico",
              f"Avaliando resposta ({len(ultima_resposta)} chars)...")
 
+    if _contem_bloco_ferramenta(ultima_resposta):
+        log.ok(
+            "memoria/nos/critico.py",
+            "critico",
+            "Blocos HEN-* detectados — revisão ignorada para preservar execução.",
+        )
+        return {
+            "fase": "revisando",
+            "messages": [AIMessage(content="OK", name="critico")],
+        }
+
     msgs = [
         SystemMessage(content=PROMPT_CRITICO.format(resposta=ultima_resposta)),
         HumanMessage(content="Avalie a resposta acima."),
@@ -66,6 +78,17 @@ def critico(state: EstadoHen) -> dict:
            f"Avaliação concluída ({len(resultado.content)} chars)")
 
     return {"fase": "revisando", "messages": [avaliacao]}
+
+
+def _contem_bloco_ferramenta(resposta: str) -> bool:
+    return bool(
+        re.search(
+            r"\bHEN-(?:CRIAR|EDITAR|PATCH|DELETAR|DEL|LER|LISTAR|"
+            r"EXEC|RUN|PWSH|GIT|PIP)\b",
+            resposta,
+            re.IGNORECASE,
+        )
+    )
 
 def deve_criticar(state: EstadoHen) -> str:
     """

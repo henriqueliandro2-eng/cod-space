@@ -342,6 +342,92 @@ class _OrquestradorMixin:
         else:
             self._iniciar_ia_direto()
 
+    def _iniciar_loop_agente(self) -> None:
+        """Inicia o loop Agir → Ferramenta → Resultado para uma tarefa."""
+        self._agente_loop_ativo = True
+        self._agente_passos = 0
+        self._agente_acoes = []
+        self._ferramentas_turno = 0
+        self._set_status("mdi.robot-outline", "Analisando projeto...", "R")
+        self._chat.set_status_agente("Analisando projeto...")
+
+    def _finalizar_loop_agente(self, motivo: str = "") -> None:
+        """Mostra um resumo final visível e encerra o loop autônomo."""
+        if not getattr(self, "_agente_loop_ativo", False):
+            return
+        self._agente_loop_ativo = False
+        self._barreira_ferramentas_ativa = False
+        self._ferramentas_pendentes = 0
+        self._resultados_ferramentas = []
+        linhas = ["Resumo da execução da IA:"]
+        for acao in getattr(self, "_agente_acoes", []):
+            ok = bool(acao.get("ok"))
+            ferramenta = str(acao.get("tool") or "FERRAMENTA")
+            alvo = str(
+                acao.get("path")
+                or acao.get("comando")
+                or acao.get("alvo")
+                or "concluído"
+            )
+            detalhe = str(
+                acao.get("summary")
+                or acao.get("error")
+                or acao.get("erro")
+                or "Concluído"
+            )
+            linhas.append(
+                f"{'✅' if ok else '❌'} {ferramenta}: {alvo} — {detalhe}"
+            )
+        if len(linhas) == 1:
+            linhas.append("Nenhuma ferramenta foi necessária.")
+        if motivo:
+            linhas.append(f"Motivo: {motivo}")
+        self._chat.append_mensagem("assistant", "\n".join(linhas), "IA")
+        self._set_status(None, "")
+        self._chat.set_status_agente("Tarefa concluída")
+        self._chat.set_digitando(False)
+        self.ia_respondendo = False
+
+    def _solicitar_continuacao_agente(
+        self,
+        motivo: str,
+        *,
+        grafo: bool,
+    ) -> None:
+        """Reenvia feedback real ao agente sem encerrar a tarefa."""
+        if not getattr(self, "_agente_loop_ativo", False):
+            return
+        if getattr(self, "_agente_passos", 0) >= 8:
+            if grafo:
+                self._finalizar_resposta_grafo()
+            else:
+                self._finalizar_ia()
+            self._finalizar_loop_agente(
+                "Limite de 8 passos autônomos atingido."
+            )
+            return
+        self.historico_chat.append({
+            "role": "user",
+            "content": (
+                "[CONTINUAÇÃO AUTOMÁTICA]\n"
+                f"{motivo}\n"
+                "Use o bloco de ferramenta HEN-* correspondente nesta rodada. "
+                "Não responda apenas com texto. Continue até concluir o pedido."
+            ),
+        })
+        self._set_status(
+            "mdi.robot-outline",
+            "Continuando tarefa...",
+            "R",
+        )
+        self._chat.set_status_agente("Continuando tarefa...")
+        if grafo:
+            self._grafo_reinicio_pendente = True
+            self._finalizar_resposta_grafo()
+        else:
+            self._finalizar_ia()
+            self._iniciar_ia()
+
     def _resposta_tem_ferramenta(self, resposta: str) -> bool:
         """Detecta protocolos que exigem conclusão antes da resposta final."""
         regexes = (
@@ -361,14 +447,20 @@ class _OrquestradorMixin:
         )
         return any(regex.search(resposta) for regex in regexes)
 
-    def _pedido_criacao_edicao_sem_ferramenta(self, resposta: str) -> bool:
-        """Avisa quando o pedido exige gravação, mas a resposta não tem bloco real."""
+    def _pedido_acao_sem_ferramenta(self, resposta: str) -> bool:
+        """Detecta pedido operacional sem bloco real de ferramenta."""
         pedido = getattr(self, "_ultima_msg_usuario", "") or ""
         pediu_gravacao = bool(
             re.search(
-                r"\b(?:criar|crie|gera|gere|montar|monta|editar|edite|"
-                r"alterar|altere|modificar|modifique|corrigir|corrija|"
-                r"reescrever|reescreva|refatorar|refatore)\b",
+                r"\b(?:criar|cria|crie|gerar|gera|gere|montar|monta|"
+                r"editar|edite|alterar|altere|modificar|modifique|"
+                r"corrigir|corrija|reescrever|reescreva|refatorar|refatore|"
+                r"arrumar|arrume|fazer|faça|apagar|apaga|apague|deletar|"
+                r"delete|remover|remove|remova|executar|execute|rodar|roda|"
+                r"rode|testar|testa|teste|instalar|instala|instale|commit|"
+                r"commitar|commita|commite|revisar|revisa|revise|analisar|"
+                r"analisa|analise|examinar|examina|verificar|verifica|"
+                r"verifique|listar|lista|liste|ler|lê|leia)\b",
                 pedido,
                 re.IGNORECASE,
             )
@@ -413,7 +505,12 @@ class _OrquestradorMixin:
         """Registra uma ferramenta síncrona sem liberar a barreira cedo."""
         tool = resultado.get("tool", "FERRAMENTA")
         path = resultado.get("path", "")
-        body = resultado.get("conteudo") or resultado.get("listagem") or ""
+        body = (
+            resultado.get("conteudo")
+            or resultado.get("listagem")
+            or resultado.get("detail")
+            or ""
+        )
         if resultado.get("ok"):
             texto = resultado.get("summary", "Operação concluída")
             if body:
@@ -443,6 +540,9 @@ class _OrquestradorMixin:
             self._barreira_ferramentas_ativa = False
             self._resposta_pendente_ferramentas = None
             self._resultados_ferramentas = []
+            self._finalizar_loop_agente(
+                "Nenhuma ferramenta real foi extraída e executada."
+            )
             return
         self.historico_chat.append({
             # Resultado de ferramenta não é uma nova intenção do usuário.
@@ -451,27 +551,15 @@ class _OrquestradorMixin:
             "role": "assistant",
             "content": "\n\n".join(self._resultados_ferramentas),
         })
-        falha_run = any(
-            "RESULTADO HEN-RUN:" in r
-            and "Código de saída: 0" not in r
-            for r in self._resultados_ferramentas
-        )
         self._barreira_ferramentas_ativa = False
         self._resposta_pendente_ferramentas = None
         self._resultados_ferramentas = []
-        if falha_run:
-            self._grafo_reinicio_pendente = False
-            self._set_status(None, "")
-            self.ia_respondendo = False
-            self._chat.set_digitando(False)
-            if getattr(self, "_grafo_worker", None) is not None:
-                self._finalizar_resposta_grafo()
-            else:
-                self._finalizar_ia()
-            self._set_status(
-                "mdi-alert-circle-outline",
-                "Execução interrompida após falha. Corrija o comando ou envie uma nova mensagem.",
-                "E",
+        if (
+            getattr(self, "_agente_loop_ativo", False)
+            and getattr(self, "_agente_passos", 0) >= 8
+        ):
+            self._finalizar_loop_agente(
+                "Limite de 8 passos autônomos atingido."
             )
             return
         if (
@@ -534,24 +622,30 @@ class _OrquestradorMixin:
             )
             self._finalizar_ia()
             return
+        if getattr(self, "_agente_loop_ativo", False):
+            self._agente_passos += 1
+            if self._agente_passos > 8:
+                self._finalizar_loop_agente(
+                    "Limite de 8 passos autônomos atingido."
+                )
+                return
         # Compatibilidade com chamadas textuais legadas (read_file/list_files).
         # Elas precisam ser executadas antes de salvar a resposta do modelo,
         # para que a chamada crua não fique no histórico como se fosse resposta.
         if self._processar_chamadas_legadas(resposta):
             self._finalizar_ia()
-            self._iniciar_ia()
             return
 
         self._iniciar_barreira_ferramentas(resposta)
         if not self._barreira_ferramentas_ativa:
             self.historico_chat.append({"role": "assistant", "content": resposta})
-            if self._pedido_criacao_edicao_sem_ferramenta(resposta):
-                self._chat.append_mensagem(
-                    "sistema",
-                    "⚠️ A resposta não contém um bloco válido de HEN-CRIAR/HEN-EDITAR. "
-                    "Nenhum arquivo foi gravado. Solicite uma nova rodada emitindo "
-                    "o bloco de ferramenta correspondente.",
+            if self._pedido_acao_sem_ferramenta(resposta):
+                self._solicitar_continuacao_agente(
+                    "A resposta anterior não continha um bloco válido de "
+                    "HEN-* para a ação solicitada. Nenhuma ferramenta foi executada.",
+                    grafo=False,
                 )
+                return
         if not _RE_FERR_LER.search(resposta) and not _RE_FERR_LISTAR.search(resposta):
             self._ler_consecutivo = 0
 
@@ -585,6 +679,9 @@ class _OrquestradorMixin:
                 "Nenhum arquivo salvo. Peça para a IA completar."
             )
             self._salvar_historico_disco()
+            self._finalizar_loop_agente(
+                "Código incompleto detectado; nenhum arquivo foi salvo."
+            )
             self._finalizar_ia()
             return
 
@@ -914,6 +1011,14 @@ class _OrquestradorMixin:
                      "Resposta descartada — projeto trocado durante geração")
             self._finalizar_resposta_grafo()
             return
+        if getattr(self, "_agente_loop_ativo", False):
+            self._agente_passos += 1
+            if self._agente_passos > 8:
+                self._finalizar_loop_agente(
+                    "Limite de 8 passos autônomos atingido."
+                )
+                self._finalizar_resposta_grafo()
+                return
         if self._processar_chamadas_legadas(resposta):
             # O GrafoWorker ainda pode estar finalizando nós internos. O
             # reinício será agendado por _on_grafo_thread_finished, depois que
@@ -925,6 +1030,13 @@ class _OrquestradorMixin:
         self._iniciar_barreira_ferramentas(resposta)
         if not self._barreira_ferramentas_ativa:
             self.historico_chat.append({"role": "assistant", "content": resposta})
+            if self._pedido_acao_sem_ferramenta(resposta):
+                self._solicitar_continuacao_agente(
+                    "A resposta anterior não continha um bloco válido de "
+                    "HEN-* para a ação solicitada. Nenhuma ferramenta foi executada.",
+                    grafo=True,
+                )
+                return
         if not _RE_FERR_LER.search(resposta) and not _RE_FERR_LISTAR.search(resposta):
             self._ler_consecutivo = 0
         ph = _RE_PLACEHOLDER.search(resposta)
@@ -934,6 +1046,9 @@ class _OrquestradorMixin:
                 f"\u26a0\ufe0f Código incompleto: \"{ph.group(0).strip()[:60]}\"\nNenhum arquivo salvo."
             )
             self._salvar_historico_disco()
+            self._finalizar_loop_agente(
+                "Código incompleto detectado; nenhum arquivo foi salvo."
+            )
             self._finalizar_resposta_grafo()
             return
         self._executar_ferramentas(resposta)
@@ -951,6 +1066,7 @@ class _OrquestradorMixin:
         self._lbl_mem.setText(f"  {self._hen.n_entradas_memoria()}")
         self._salvar_historico_disco()
         self._finalizar_resposta_grafo()
+        self._finalizar_loop_agente()
         self._atualizar_tokens()
 
     @Slot(str, str)
@@ -1393,7 +1509,10 @@ class _OrquestradorMixin:
     def _on_critico_pronto(self, critica: str, pergunta: str, resposta_ia: str):
         """Processa a crítica — APROVADO segue para hen?, REVISAR faz a IA rever."""
         log.ok("ias_orquestrador.py", "_on_critico_pronto", f"Crítica: {critica[:60]}")
-        if "REVISAR" in critica.upper():
+        if (
+            "REVISAR" in critica.upper()
+            and not self._resposta_tem_ferramenta(resposta_ia)
+        ):
             # Extrai o feedback da crítica
             linhas = [l.strip() for l in critica.splitlines() if l.strip()]
             feedback_linhas = []
@@ -1438,6 +1557,7 @@ class _OrquestradorMixin:
         self.ia_respondendo = False
         self._chat.set_digitando(False)
         self.hen_disponivel.emit(bool(resposta_ia.strip()))
+        self._finalizar_loop_agente()
         self._drenar_mensagens_pendentes()
 
     def iniciar_hen_manual(self) -> None:

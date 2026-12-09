@@ -41,6 +41,11 @@ class FerramentasWorker(QObject):
             except Exception:
                 pass
 
+    @Slot()
+    def reiniciar_cancelamento(self) -> None:
+        """Permite uma nova carga depois de cancelar a anterior."""
+        self._cancelar_evento.clear()
+
     @Slot(object)
     def processar(self, carga: object) -> None:
         """Processa uma carga de tarefas em ordem estrita."""
@@ -50,7 +55,6 @@ class FerramentasWorker(QObject):
             tarefas = dados.get("tarefas", [])
             timeout = float(dados.get("timeout", 120.0))
             raiz = pathlib.Path(dados.get("raiz", "")).resolve()
-            self._cancelar_evento.clear()
             self._processo = None
 
             for tarefa in tarefas:

@@ -150,6 +150,15 @@ class PainelHen(QWidget):
         if existentes:
             self._watcher.addPaths(existentes)
 
+    def _desobservar_ia(self) -> None:
+        """Remove a pasta IA do watcher antes de apagar/recriar."""
+        caminhos = self._watcher.directories()
+        if caminhos:
+            self._watcher.removePaths(caminhos)
+        arquivos = self._watcher.files()
+        if arquivos:
+            self._watcher.removePaths(arquivos)
+
     def _ao_alteracao_disco(self, _caminho: str) -> None:
         self.recarregar()
 
@@ -165,6 +174,7 @@ class PainelHen(QWidget):
         )
         if resposta != QMessageBox.StandardButton.Yes:
             return
+        self._desobservar_ia()
         self.zerar_ia_solicitado.emit()
         self.recarregar()
 
