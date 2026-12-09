@@ -3,6 +3,8 @@ import json
 import sys
 import tempfile
 import unittest
+import importlib
+import importlib.util
 from pathlib import Path
 import types
 from types import SimpleNamespace
@@ -21,6 +23,80 @@ from _MOTORES_.GITS.git_api import GitHubAPI
 from _MOTORES_.GITS.git_gerente import GerenciadorGit, ResultadoGit
 from _MOTORES_.GITS.git_autentica import GerenciadorAuth
 from _NUCLEO_.APP.executable_host_adapter import LegacyMainWindowExecutableHost
+
+
+class TestImportGitHubProjetoCompatibility(unittest.TestCase):
+    def test_import_pacote_caminho_legado_e_caminho_canonico(self):
+        raiz = Path(__file__).resolve().parents[1]
+        gits_path = raiz / "_MOTORES_" / "GITS"
+        projeto = types.ModuleType(
+            "_MOTORES_.GITS.c__git_ui_projeto._projeto"
+        )
+        subpacote_projeto = types.ModuleType(
+            "_MOTORES_.GITS.c__git_ui_projeto"
+        )
+        subpacote_projeto.__path__ = [
+            str(gits_path / "c__git_ui_projeto")
+        ]
+        subpacote_projeto.GitUIProjeto = type("GitUIProjeto", (), {})
+        subpacote_projeto._projeto = projeto
+
+        def modulo(nome, **atributos):
+            resultado = types.ModuleType(nome)
+            for chave, valor in atributos.items():
+                setattr(resultado, chave, valor)
+            return resultado
+
+        modulos = {
+            "_MOTORES_": modulo(
+                "_MOTORES_", __path__=[str(raiz / "_MOTORES_")]
+            ),
+            "_MOTORES_.GITS": None,
+            "_MOTORES_.GITS.git_config": modulo(
+                "_MOTORES_.GITS.git_config",
+                config_github=lambda: None,
+            ),
+            "_MOTORES_.GITS.git_autentica": modulo(
+                "_MOTORES_.GITS.git_autentica",
+                GerenciadorAuth=type("GerenciadorAuth", (), {}),
+            ),
+            "_MOTORES_.GITS.git_gerente": modulo(
+                "_MOTORES_.GITS.git_gerente",
+                GerenciadorGit=type("GerenciadorGit", (), {}),
+            ),
+            "_MOTORES_.GITS.git_api": modulo(
+                "_MOTORES_.GITS.git_api",
+                GitHubAPI=type("GitHubAPI", (), {}),
+            ),
+            "_MOTORES_.GITS.c__git_ui_projeto": subpacote_projeto,
+            "_MOTORES_.GITS.c__git_ui_projeto._projeto": projeto,
+            "_MOTORES_.GITS.git_ui": modulo(
+                "_MOTORES_.GITS.git_ui",
+                PainelGitHub=type("PainelGitHub", (), {}),
+            ),
+        }
+
+        with mock.patch.dict(sys.modules, modulos, clear=False):
+            spec = importlib.util.spec_from_file_location(
+                "_MOTORES_.GITS",
+                gits_path / "__init__.py",
+                submodule_search_locations=[str(gits_path)],
+            )
+            pacote = importlib.util.module_from_spec(spec)
+            sys.modules["_MOTORES_.GITS"] = pacote
+            spec.loader.exec_module(pacote)
+
+            self.assertIs(importlib.import_module("_MOTORES_.GITS"), pacote)
+            from _MOTORES_.GITS import _projeto
+            modulo_legado = importlib.import_module(
+                "_MOTORES_.GITS._projeto"
+            )
+            modulo_canonico = importlib.import_module(
+                "_MOTORES_.GITS.c__git_ui_projeto._projeto"
+            )
+            self.assertIs(_projeto, projeto)
+            self.assertIs(modulo_legado, projeto)
+            self.assertIs(modulo_canonico, projeto)
 
 
 class TestContaGitHubCentral(unittest.TestCase):

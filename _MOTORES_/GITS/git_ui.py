@@ -17,7 +17,7 @@ from pathlib import Path
 from .git_config        import config_github
 from .a__git_ui_entrar  import GitTerminal, GitUIEntrar
 from .b__git_ui_conta   import GitUIConta
-from .c__git_ui_projeto import GitUIProjeto
+from .c__git_ui_projeto._projeto import GitUIProjeto
 from shiboken6 import isValid as _cpp_is_valid
 from _NUCLEO_.contratos import GitHost
 from LOG_.log    import log
