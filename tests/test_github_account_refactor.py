@@ -24,6 +24,7 @@ from _MOTORES_.GITS.git_gerente import GerenciadorGit, ResultadoGit
 from _MOTORES_.GITS.git_autentica import GerenciadorAuth
 from _NUCLEO_.APP.executable_host_adapter import LegacyMainWindowExecutableHost
 from _MOTORES_.EXECUTAVEL import config as executavel_config
+from _NUCLEO_.contratos import CapabilityUnavailable
 
 
 class TestImportGitHubProjetoCompatibility(unittest.TestCase):
@@ -493,15 +494,112 @@ class TestCredencialGitTemporaria(unittest.TestCase):
             mock.patch.object(gerente, "_executar", side_effect=executar),
             mock.patch.object(git_config, "config_github", return_value=sessao),
         ):
-            gerente._executar_autenticado(
+            resultado = gerente._executar_autenticado(
                 ["clone", "https://github.com/owner/repo.git", "/tmp/repo"],
                 None,
                 "",
             )
 
-        args = chamadas[0][0]
-        self.assertEqual(args[:2], ["-c", "credential.helper="])
-        self.assertFalse(any("credential.helper=store" in item for item in args))
+        self.assertFalse(chamadas)
+        self.assertFalse(resultado.ok)
+        self.assertEqual(
+            resultado.erro, "Nenhuma conta GitHub autenticada ativa."
+        )
+
+    def test_host_lazy_real_manager_usa_token_ativo_e_cwd_do_repositorio(self):
+        token = "token-conta-ativa-integration"
+        with tempfile.TemporaryDirectory() as diretorio:
+            pasta = Path(diretorio)
+            privado = pasta / "hen-IDE"
+            externo = pasta / "henIDE-release"
+            privado.mkdir()
+            externo.mkdir()
+            with (
+                mock.patch.object(git_config, "_PASTA", pasta / "dados"),
+                mock.patch.object(
+                    git_config, "_ARQUIVO", pasta / "dados" / "github.json"
+                ),
+                mock.patch.object(git_config, "_ARQUIVOS_LEGADOS", ()),
+                mock.patch.object(git_config, "_inst", None),
+            ):
+                cfg = git_config.ConfiguracaoGitHub()
+                cfg.registrar_sessao(token, "conta-ativa", "Conta Ativa")
+                dummy_main_window = SimpleNamespace()
+                host = LegacyMainWindowExecutableHost(dummy_main_window)
+                self.assertFalse(hasattr(dummy_main_window, "_motor_loader"))
+
+                verificacoes = []
+
+                def executar_git(args, cwd, env=None, **_kwargs):
+                    argumentos = list(args)
+                    self.assertEqual(argumentos[:2], ["-c", "credential.helper="])
+                    helper = next(
+                        item
+                        for item in argumentos
+                        if item.startswith("credential.helper=store ")
+                    )
+                    caminho_credencial = helper.split(
+                        '--file="', 1
+                    )[1].rstrip('"')
+                    self.assertTrue(os.path.isfile(caminho_credencial))
+                    conteudo = Path(caminho_credencial).read_text(
+                        encoding="utf-8"
+                    )
+                    self.assertIn(quote(token, safe=""), conteudo)
+                    self.assertNotIn(token, argumentos)
+                    self.assertNotIn(token, str(env))
+                    verificacoes.append((Path(cwd), argumentos))
+                    return ResultadoGit(ok=True, saida="", erro="")
+
+                with (
+                    mock.patch.object(
+                        git_config, "config_github", return_value=cfg
+                    ),
+                    mock.patch.object(
+                        GerenciadorGit, "_executar", side_effect=executar_git
+                    ),
+                ):
+                    for cwd in (privado, externo):
+                        resultado = host.run_git(
+                            [
+                                "ls-remote",
+                                "--tags",
+                                "https://github.com/owner/repo.git",
+                                "refs/tags/v1.0.0",
+                            ],
+                            str(cwd),
+                            authenticated=True,
+                        )
+                        self.assertTrue(resultado.ok)
+
+                self.assertEqual(
+                    [cwd for cwd, _args in verificacoes],
+                    [privado, externo],
+                )
+
+    def test_host_sem_conta_ativa_retorna_erro_sem_subprocess(self):
+        janela_sem_loader = SimpleNamespace()
+        host = LegacyMainWindowExecutableHost(janela_sem_loader)
+        git = GerenciadorGit()
+        sessao_vazia = SimpleNamespace(token="", esta_logado=lambda: False)
+        with (
+            mock.patch.object(host, "_git_manager", return_value=git),
+            mock.patch.object(
+                git_config, "config_github", return_value=sessao_vazia
+            ),
+            mock.patch.object(git, "_executar") as executar_git,
+        ):
+            resultado = host.run_git(
+                ["ls-remote", "https://github.com/owner/repo.git"],
+                ".",
+                authenticated=True,
+            )
+
+        self.assertIsInstance(resultado, CapabilityUnavailable)
+        self.assertEqual(
+            resultado.message, "Nenhuma conta GitHub autenticada ativa."
+        )
+        executar_git.assert_not_called()
 
     def test_operacao_github_sem_token_explicito_usa_conta_ativa(self):
         token = "token-conta-ativa"

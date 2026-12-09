@@ -322,7 +322,7 @@ class LegacyMainWindowExecutableHost(MainWindowHostAdapter):
                 if not token:
                     return CapabilityUnavailable(
                         "run_authenticated_git",
-                        "Entre no GitHub pela aba Git antes de publicar o release.",
+                        "Nenhuma conta GitHub autenticada ativa.",
                     )
                 result = git.executar_autenticado(
                     list(arguments), project_path, token
@@ -340,11 +340,11 @@ class LegacyMainWindowExecutableHost(MainWindowHostAdapter):
             )
 
     def _git_manager(self):
-        if not self._motor_ativo("GITS"):
-            return self._capacidade_motor("git", "GITS")
         try:
             from _MOTORES_.GITS.git_gerente import GerenciadorGit
 
+            # EXECUTAVEL pode ser carregado antes da aba Git. O serviço Git é
+            # independente da UI e precisa estar disponível para o Release.
             return GerenciadorGit()
         except Exception as exc:
             return CapabilityUnavailable(

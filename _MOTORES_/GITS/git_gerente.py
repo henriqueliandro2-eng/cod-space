@@ -3381,6 +3381,12 @@ class GerenciadorGit:
 
         sessao = config_github()
         token = sessao.token if sessao.esta_logado() else ""
+        if not token:
+            return ResultadoGit(
+                ok=False,
+                saida="",
+                erro="Nenhuma conta GitHub autenticada ativa.",
+            )
 
         credencial_path = ""
         try:

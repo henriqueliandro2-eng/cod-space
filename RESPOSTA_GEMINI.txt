@@ -1,57 +1,33 @@
-## Correção do crash no boot em git_config.py
+## Correção definitiva da autenticação do Release no Windows
 
-- Causa confirmada pelo traceback: a anotação `set[str]` estava no corpo de
-  `ConfiguracaoGitHub`, onde o nome `set` resolve para o método da classe, não
-  para o builtin; isso lançava `TypeError: 'function' object is not subscriptable`
-  durante a definição da classe e interrompia o boot.
-- Corrigi o arquivo adicionando `from __future__ import annotations` e usando
-  `Iterable[str] | None` para os escopos aceitos por `registrar_validacao_token`.
-- Adicionei `tests/test_import_smoke.py`: importa os módulos Git reais,
-  instancia `ConfiguracaoGitHub`, `GerenciadorAuth`, `GitHubAPI` e
-  `GerenciadorGit`, e importa a Tela Inicial e `c__git_ui_projeto._projeto`.
-  O teste só injeta stubs Qt/qtawesome quando o runtime gráfico não pode ser
-  importado. Neste Codespace, PySide6 está disponível no venv, mas seu binding
-  nativo requer `libGL.so.1`, ausente no Linux; o teste usou os stubs previstos.
-- Verificação AST das alterações recentes em GITS/EXECUTAVEL/NUCLEO não
-  encontrou outra anotação de builtin colidindo com método de classe.
-- `python3 -m compileall -q .` passou após remover dependências temporárias de
-  teste que continham um template `.py` inválido dentro de `site-packages`.
-- Os testes focados anteriores executaram 13 testes: 12 passaram e 1 teste Qt
-  foi ignorado por indisponibilidade do runtime nativo. O smoke test com shims
-  importou os módulos reais e instanciou as quatro classes solicitadas.
-- A suíte completa anterior executou 29 testes, mas a descoberta falhou com
-  16 erros de importação de dependências externas ausentes no ambiente,
-  incluindo PySide6/qtawesome e langchain_core. O crash reproduzido em
-  `git_config.py` não ocorre mais.
-
-## Release: autenticação Git e sincronização do projeto
-
-- O caminho real do módulo é
-  `_MOTORES_/EXECUTAVEL/release/processo_release.py`. A consulta `ls-remote`
-  da tag, `fetch`, `pull`, `push` e as retentativas de publicação usam
-  `host.run_git(..., authenticated=True)`. A preparação do repositório externo
-  também autentica consultas, clones e pushes pelo mesmo host.
-- Reforcei `LegacyMainWindowExecutableHost.run_git`: comandos remotos Git
-  (`clone`, `fetch`, `ls-remote`, `pull` e `push`) para remotos GitHub passam
-  pelo executor autenticado central mesmo se um chamador não marcar
-  `authenticated=True`. O token é resolvido da conta ativa e o
-  `GerenciadorGit` o fornece ao credential helper temporário; não é incluído
-  nos argumentos ou saídas testadas.
-- A barra do Explorer agora tem uma única ação `Sincronizar projeto` no lugar
-  de `Auto-detectar` e `Copiar configuração do Local`. No modo Release, ela
-  salva o formulário atual, sincroniza arquivo inicial, ícone e flags do build
-  local, depois executa em segundo plano a detecção de dependências e arquivos.
-  Nome, versão e repositório externo configurados no Release são preservados;
-  ajustes divergentes de build são mostrados para confirmação antes da troca.
-- Os controles curtos são `Sincronizar projeto`, `Limpar Release`, `Salvar`,
-  `Enviar release` e `Parar`. Limpar Release continua limitado aos arquivos de
-  configuração/geração do Release e não remove conta nem token.
-- Atualizei `_MOTORES_/EXECUTAVEL/_DOC_EXECUTAVEL_.txt` e
-  `_MOTORES_/EXECUTAVEL/_STATUS_EXECUTAVEL_.txt` para documentar o fluxo novo.
-- Adicionei teste para preservar nome/repositório externo e sincronizar os
-  campos de build, teste do credential helper com token ativo sem segredo nos
-  argumentos, e smoke de `ProcessoReleaseThread` verificando `ls-remote` e
-  push autenticados.
-- Validação desta alteração: `python -m compileall -q .` passou; os testes
-  `tests/test_import_smoke.py` e `tests/test_github_account_refactor.py`
-  executaram 15 testes, 14 passaram e 1 foi ignorado por dependência Qt nativa.
+- Rastreei `ProcessoReleaseThread.run()` até `host.run_git(..., authenticated=True)`,
+  `LegacyMainWindowExecutableHost.run_git()`, `GerenciadorGit.executar_autenticado()`,
+  `_executar_autenticado()` e, por fim, `_executar()`/`subprocess.Popen` com
+  `cwd` explícito, `GIT_TERMINAL_PROMPT=0` e flags Git `-c`.
+- O host legado condicionava a resolução do GerenciadorGit ao estado do
+  `_motor_loader`. Como o Executável é carregado sob demanda, um host sem loader
+  ou sem GITS marcado ativo podia interromper o caminho antes de usar o
+  executor. Agora instancia o GerenciadorGit diretamente: o serviço não depende
+  de painel Git nem de atributo previamente populado na MainWindow.
+- Sem token ativo, o host retorna `Nenhuma conta GitHub autenticada ativa.`.
+  Também corrigi o próprio executor Git: uma operação GitHub sem token retorna
+  erro estruturado antes de chamar subprocesso, sem permitir fallback a
+  credenciais globais nem produzir `terminal prompts disabled`.
+- `cwd` continua sendo passado sem substituição ao GerenciadorGit, tanto para
+  o checkout privado quanto para a pasta local do repositório externo.
+- Adicionei teste de integração com o host real, uma MainWindow dummy sem
+  `_motor_loader` e `GerenciadorGit` real. Ele valida que `ls-remote` recebe
+  `-c credential.helper=`, o helper temporário contém o token da conta ativa,
+  o token não aparece nos argumentos/ambiente e ambos os diretórios são usados
+  como `cwd`. O limite subprocesso é interceptado no teste; não é feita chamada
+  de rede ao GitHub.
+- Adicionei teste garantindo que a ausência de conta ativa retorna erro
+  explícito e não invoca subprocesso. Atualizei também o teste antigo que
+  permitia silenciosamente executar clone sem token.
+- Validação: `python3 -m compileall -q .` passou. Os testes focados
+  `tests/test_github_account_refactor.py` e `tests/test_import_smoke.py`
+  executaram 17 testes; 16 passaram e 1 foi ignorado por dependência Qt nativa.
+- `python3 -m unittest` executou 33 testes, com 16 erros de importação por
+  dependências ausentes no ambiente (`PySide6.QtCore`/`QtWidgets`, `qtawesome`
+  e `typing_extensions`) e 1 teste ignorado. O erro do fluxo de Release não
+  ocorreu nos testes focados.
