@@ -393,12 +393,12 @@ def _resolver_pasta_appdata(pasta_usuario=None, congelado=None):
         pasta_usuario = os.path.expanduser("~")
     if congelado is None:
         congelado = getattr(sys, "frozen", False)
-    sufixo = "hen_basic" if congelado else "hen_basic_sandbox"
+    sufixo = "hen-IDE" if congelado else "hen_basic_sandbox"
     return os.path.join(pasta_usuario, "AppData", "Roaming", sufixo)
 
 
 # O sandbox e o executável são instalações distintas; seus dados nunca se mesclam.
-_SUFIXO_PASTA = "hen_basic" if getattr(sys, "frozen", False) else "hen_basic_sandbox"
+_SUFIXO_PASTA = "hen-IDE" if getattr(sys, "frozen", False) else "hen_basic_sandbox"
 PASTA_APPDATA = _resolver_pasta_appdata()
 LIMITE_ARQUIVO_GIT_GRANDE_BYTES = 100 * 1024 * 1024
 # True quando rodando como .exe compilado; False em dev/sandbox.
