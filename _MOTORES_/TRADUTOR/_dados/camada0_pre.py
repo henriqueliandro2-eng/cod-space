@@ -14,7 +14,7 @@
 #   4. Proteger versões e números       (3.11.2, v2.0.1 não são alterados)
 #   5. Proteger nomes de pacotes pip    (requests-2.28.0 não vira requisições)
 #   6. Proteger linhas de código        (código do usuário no traceback não é traduzido)
-#   7. Proteger nomes de erro Python    (NameError, TypeError etc. são preservados)
+#   7. Proteger assinaturas, tipos e identificadores conforme o contexto
 #
 # A Camada 4 restaura TUDO que foi protegido aqui.
 
@@ -28,14 +28,13 @@ _TOKEN_CAMINHO = "\x00C{i}\x00"   # caminhos de arquivo
 _TOKEN_VERSAO  = "\x00V{i}\x00"   # versões numéricas
 _TOKEN_PACOTE  = "\x00P{i}\x00"   # nomes de pacotes pip
 _TOKEN_LINHA   = "\x00L{i}\x00"   # linhas de código do usuário
-_TOKEN_ERRO    = "\x00E{i}\x00"   # nomes de classe de erro Python
 _TOKEN_TECNICO = "\x00T{i}\x00"   # flags, refs Git, hashes e URLs
 
 # ── Padrões de detecção ───────────────────────────────────────────────────────
 
 # Caminhos Windows e Unix
 _RE_CAMINHO_WIN  = re.compile(
-    r'[A-Za-z]:\\(?:[^\s\n\r"\'<>|?*]+\\)*[^\s\n\r"\'<>|?*]*'
+    r'[A-Za-z]:[\\/](?:[^\s\n\r"\'<>|?*]+[\\/])*[^\s\n\r"\'<>|?*]*'
 )
 _RE_CAMINHO_UNIX = re.compile(
     r'(?<!\w)/(?:[^\s\n\r"\'<>|?*]+/)*[^\s\n\r"\'<>|?*]+'
@@ -93,41 +92,35 @@ _RE_LINHA_CODIGO = re.compile(
     re.MULTILINE,
 )
 
-# Nomes de classes de erro Python (preservar capitalização original)
-_NOMES_ERRO: frozenset[str] = frozenset({
-    "AttributeError", "KeyError", "TypeError", "ValueError", "IndexError",
-    "NameError", "ImportError", "ModuleNotFoundError", "FileNotFoundError",
-    "FileExistsError", "PermissionError", "IsADirectoryError",
-    "NotADirectoryError", "OSError", "IOError", "EOFError",
-    "UnicodeDecodeError", "UnicodeEncodeError", "UnicodeTranslateError",
-    "UnicodeError", "ZeroDivisionError", "OverflowError", "MemoryError",
-    "RecursionError", "RuntimeError", "StopIteration", "StopAsyncIteration",
-    "GeneratorExit", "SystemExit", "KeyboardInterrupt", "AssertionError",
-    "NotImplementedError", "ArithmeticError", "LookupError",
-    "SyntaxError", "IndentationError", "TabError", "UnboundLocalError",
-    "ConnectionRefusedError", "ConnectionResetError", "ConnectionAbortedError",
-    "ConnectionError", "TimeoutError", "BrokenPipeError", "BlockingIOError",
-    "InterruptedError", "ChildProcessError", "ProcessLookupError",
-    "DeprecationWarning", "FutureWarning", "RuntimeWarning",
-    "SyntaxWarning", "ResourceWarning", "UnicodeWarning",
-    "BytesWarning", "UserWarning", "PendingDeprecationWarning",
-    "Exception", "BaseException", "Warning",
-    # Django
-    "ImproperlyConfigured", "ObjectDoesNotExist", "MultipleObjectsReturned",
-    "FieldError", "ValidationError", "IntegrityError",
-    # SQLAlchemy / banco
-    "OperationalError", "ProgrammingError", "InterfaceError",
-    "DatabaseError", "DataError", "InternalError",
-    # requests / httpx
-    "ConnectionError", "HTTPError", "Timeout", "TooManyRedirects",
-    "RequestException", "ConnectTimeout", "ReadTimeout",
-})
-
-_RE_NOME_ERRO = re.compile(
-    r'\b(' + '|'.join(re.escape(e) for e in _NOMES_ERRO) + r')\b'
-)
 _RE_OPCAO_LONGA = re.compile(r"(?<![\w-])--[A-Za-z0-9][A-Za-z0-9_-]*")
 _RE_OPCAO_CURTA = re.compile(r"(?<![\w-])-[A-Za-z0-9]+(?=$|[\s=,])")
+_RE_TIPO_PYTHON = re.compile(
+    r"\b(?:int|str|float|bool|list|dict|tuple|set|bytes|None|Any|Optional|Union|Callable|NoneType)\b"
+)
+_RE_CODIGO_LINT = re.compile(r"(?<![A-Za-z0-9_])[A-Z]{1,5}\d{2,4}(?![A-Za-z0-9_])")
+_RE_ASSINATURA_DEF = re.compile(
+    r"(?:async[ \t]+)?def[ \t]+[A-Za-z_]\w*[^\r\n]*"
+)
+_RE_TRECHO_BACKTICK = re.compile(r"(`+)[^`\r\n]*\1")
+_RE_VARIAVEL_AMBIENTE = re.compile(r"\$env:[A-Za-z_][A-Za-z0-9_]*", re.IGNORECASE)
+_RE_VARIAVEL_SHELL = re.compile(r"\$[A-Za-z_][A-Za-z0-9_]*")
+_RE_CAMINHO_RELATIVO = re.compile(
+    r"(?<![\w.:])[A-Za-z0-9_.-]+(?:[\\/][A-Za-z0-9_.-]+)+"
+)
+_RE_NOME_ARQUIVO_EXECUTAVEL = re.compile(
+    r"(?<![\w./\\-])[A-Za-z0-9_.-]+\.(?:spec|exe|py)\b",
+    re.IGNORECASE,
+)
+_RE_PROMPT_SHELL = re.compile(
+    r"^(?:[ \t]*PS[ \t]+[^>\r\n]*>|[ \t]*[A-Za-z]:[\\/][^>\r\n]*>"
+    r"|[ \t]*\$[ \t]*|[ \t]*(?:>>>|\.\.\.)\s*).*$",
+    re.IGNORECASE,
+)
+_RE_LINHA_DIFF_GIT = re.compile(
+    r"(?m)^(?:diff --git\b[^\r\n]*|index [0-9a-f. ]+[^\r\n]*"
+    r"|---[^\r\n]*|\+\+\+[^\r\n]*|@@[^\r\n]*@@[^\r\n]*"
+    r"|[+-][^\r\n]*)$"
+)
 _RE_REF_GIT = re.compile(
     r"(?<![A-Za-z0-9_])(?:FETCH_HEAD|MERGE_HEAD|ORIG_HEAD|HEAD)"
     r"(?![A-Za-z0-9_])"
@@ -137,14 +130,22 @@ _RE_REF_REMOTA = re.compile(
     r"[A-Za-z0-9][A-Za-z0-9._/-]*",
     re.IGNORECASE,
 )
+_RE_REF_QUALIFICADA = re.compile(
+    r"(?<![A-Za-z0-9_./-])refs/[A-Za-z0-9._/-]+",
+    re.IGNORECASE,
+)
 _RE_HASH_GIT = re.compile(r"(?<![0-9A-Fa-f])[0-9A-Fa-f]{7,40}(?![0-9A-Fa-f])")
 _RE_NOME_BRANCH = re.compile(
     r"(?i)(\b(?:branch|on branch|to branch)\s+)(main|master)\b"
 )
 _RE_LISTA_BRANCH = re.compile(r"(?im)^(\s*[*]\s*)(main|master)\s*$")
-_CONTEXTOS_CLI = frozenset(
-    {"GITS", "EXECUTAVEL", "AMBIENTE_PYTHON", "TERMINAIS"}
+_RE_LISTA_BRANCH_GIT = re.compile(
+    r"(?m)^(\s*[*]\s*)([A-Za-z0-9][A-Za-z0-9._/-]*)\s*$"
 )
+_CONTEXTOS_CLI = frozenset({
+    "EDITOR", "TERMINAL_RUN", "TERMINAL_SHELL", "GIT", "EXECUTAVEL",
+    "GITS", "GITHUB", "AMBIENTE_PYTHON", "TERMINAIS",
+})
 
 # ── Cofre global da sessão de tradução ────────────────────────────────────────
 # Cada chamada a proteger() cria um cofre novo e independente.
@@ -183,10 +184,6 @@ class _Cofre:
     def token_linha(self, valor: str) -> str:
 
         return self._gerar(_TOKEN_LINHA, valor)
-
-    def token_erro(self, valor: str) -> str:
-
-        return self._gerar(_TOKEN_ERRO, valor)
 
     def token_tecnico(self, valor: str) -> str:
 
@@ -239,23 +236,17 @@ def proteger(
     contexto: str | None = None,
 ) -> tuple[str, _Cofre]:
     """
-    Protege todo conteúdo que NÃO deve ser traduzido pela Camada 3.
+    Protege valores do usuário e identificadores técnicos antes do fallback.
 
-    Ordem de proteção (importa — aspas primeiro):
-        1. Aspas simples e duplas   → protege conteúdo e caminhos entre aspas
-        2. URLs e caminhos          → antes do C3
-        3. Linhas de código         → indentadas no traceback
-        4. Nomes de erro Python     → NameError, TypeError...
-        5. Flags, refs e hashes Git → não traduzir nomes técnicos
-        6. Pacotes pip              → requests-2.28.0 (antes da versão)
-        7. Versões numéricas        → 3.11.2, v2.0.1
+    Classes de exceção ficam disponíveis para tradução; nomes dentro de
+    strings, código, assinaturas, caminhos, flags e refs ficam no Cofre.
 
     Retorna (texto_com_tokens, cofre).
     O cofre é passado para camada4_pos.restaurar().
     """
     cofre = _Cofre()
 
-    # 1. Aspas simples — protege PRIMEIRO para que caminhos dentro de aspas fiquem seguros
+    # Aspas e trechos de código inline têm precedência sobre todos os padrões.
     texto = re.sub(
         r"'[^'\n]*'",
         lambda m: cofre.token_aspas(m.group(0)), texto,
@@ -265,57 +256,128 @@ def proteger(
         r'"[^"\n]*"',
         lambda m: cofre.token_aspas(m.group(0)), texto,
     )
+    texto = _RE_TRECHO_BACKTICK.sub(
+        lambda m: cofre.token_aspas(m.group(0)), texto
+    )
 
     # URLs fora de aspas devem ser protegidas antes do detector de caminhos.
     texto = _RE_URL.sub(lambda m: cofre.token_tecnico(m.group(0)), texto)
 
-    # 2. Caminhos Windows fora de aspas
+    contexto_normalizado = (contexto or "").replace("\\", "/").strip().upper()
+    cli_contexto = any(
+        contexto_normalizado == nome
+        or contexto_normalizado.startswith(nome + "/")
+        or contexto_normalizado.startswith(nome + ":")
+        for nome in _CONTEXTOS_CLI
+    )
+    contexto_editor = (
+        contexto_normalizado == "EDITOR"
+        or contexto_normalizado.startswith("EDITOR/")
+    )
+    contexto_shell = (
+        contexto_normalizado == "TERMINAL_SHELL"
+        or contexto_normalizado.startswith("TERMINAL_SHELL/")
+    )
+    contexto_git = (
+        contexto_normalizado == "GIT"
+        or contexto_normalizado.startswith("GIT/")
+    )
+    contexto_executavel = (
+        contexto_normalizado == "EXECUTAVEL"
+        or contexto_normalizado.startswith("EXECUTAVEL/")
+    )
+
+    if contexto_shell:
+        texto = _RE_PROMPT_SHELL.sub(
+            lambda m: cofre.token_linha(m.group(0)), texto
+        )
+
+    def _proteger_branch_padrao(match: re.Match) -> str:
+        prefixo, branch = match.groups()
+        return prefixo + cofre.token_tecnico(branch)
+
+    if contexto_git:
+        texto = _RE_LINHA_DIFF_GIT.sub(
+            lambda m: cofre.token_linha(m.group(0)), texto
+        )
+
+    # Caminhos Windows fora de aspas.
     texto = _RE_CAMINHO_WIN.sub(
         lambda m: cofre.token_caminho(m.group(0)), texto
     )
 
-    # 3. Caminhos Unix fora de aspas (2+ segmentos)
-    def _proteger_unix(m: re.Match) -> str:
-        v = m.group(0)
+    # Caminhos Unix fora de aspas.
+    texto = _RE_CAMINHO_UNIX.sub(
+        lambda m: cofre.token_caminho(m.group(0)), texto
+    )
+    texto = _RE_CAMINHO_RELATIVO.sub(
+        lambda m: cofre.token_caminho(m.group(0)), texto
+    )
 
-        return cofre.token_caminho(v) if v.count("/") >= 2 else v
-
-    texto = _RE_CAMINHO_UNIX.sub(_proteger_unix, texto)
-
-    # 4. Linhas de código indentadas no traceback
+    # Linhas de código indentadas no traceback.
     texto = _RE_LINHA_CODIGO.sub(
         lambda m: cofre.token_linha(m.group(0)), texto
     )
 
-    # 5. Nomes de classes de erro Python
-    texto = _RE_NOME_ERRO.sub(
-        lambda m: cofre.token_erro(m.group(0)), texto
+    if contexto_editor:
+        texto = _RE_ASSINATURA_DEF.sub(
+            lambda m: cofre.token_linha(m.group(0)), texto
+        )
+        texto = _RE_CODIGO_LINT.sub(
+            lambda m: cofre.token_tecnico(m.group(0)), texto
+        )
+
+    texto = _RE_TIPO_PYTHON.sub(
+        lambda m: cofre.token_tecnico(m.group(0)), texto
     )
+
+    if contexto_shell:
+        for padrao in (_RE_VARIAVEL_AMBIENTE, _RE_VARIAVEL_SHELL):
+            texto = padrao.sub(
+                lambda m: cofre.token_tecnico(m.group(0)), texto
+            )
+
+    if contexto_executavel:
+        texto = _RE_NOME_ARQUIVO_EXECUTAVEL.sub(
+            lambda m: cofre.token_caminho(m.group(0)), texto
+        )
 
     # Flags longas são identificadores em qualquer contexto técnico.
     texto = _RE_OPCAO_LONGA.sub(
         lambda m: cofre.token_tecnico(m.group(0)), texto
     )
 
-    contexto_normalizado = (contexto or "").replace("/", "_").upper()
-    cli_contexto = any(nome in contexto_normalizado for nome in _CONTEXTOS_CLI)
     if cli_contexto:
         texto = _RE_OPCAO_CURTA.sub(
             lambda m: cofre.token_tecnico(m.group(0)), texto
         )
 
     # Refs e hashes não devem ser alterados por palavras isoladas em C3.
-    for padrao in (_RE_REF_GIT, _RE_REF_REMOTA, _RE_HASH_GIT):
+    for padrao in (
+        _RE_REF_GIT,
+        _RE_REF_REMOTA,
+        _RE_REF_QUALIFICADA,
+        _RE_HASH_GIT,
+    ):
         texto = padrao.sub(
             lambda m: cofre.token_tecnico(m.group(0)), texto
         )
 
-    def _proteger_branch(match: re.Match) -> str:
-        prefixo, branch = match.groups()
-        return prefixo + cofre.token_tecnico(branch)
+    if contexto_git:
+        padrao_branch = re.compile(
+            r"(?i)(\b(?:on branch|branch|to branch|ramificação)\s+)"
+            r"(['\"]?)([A-Za-z0-9][A-Za-z0-9._/-]*)(['\"]?)"
+        )
 
-    texto = _RE_NOME_BRANCH.sub(_proteger_branch, texto)
-    texto = _RE_LISTA_BRANCH.sub(_proteger_branch, texto)
+        def _proteger_branch(match: re.Match) -> str:
+            prefixo, abre, branch, fecha = match.groups()
+            return prefixo + abre + cofre.token_tecnico(branch) + fecha
+
+        texto = padrao_branch.sub(_proteger_branch, texto)
+        texto = _RE_LISTA_BRANCH_GIT.sub(_proteger_branch_padrao, texto)
+
+    texto = _RE_NOME_BRANCH.sub(_proteger_branch_padrao, texto)
+    texto = _RE_LISTA_BRANCH.sub(_proteger_branch_padrao, texto)
     if cli_contexto and texto.strip().casefold() in {"main", "master"}:
         original = texto.strip()
         texto = texto.replace(original, cofre.token_tecnico(original))

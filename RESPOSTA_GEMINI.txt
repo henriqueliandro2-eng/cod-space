@@ -1,6 +1,0 @@
-Correções concluídas:
-- WinPTY agora localiza agente e DLLs no bundle PyInstaller e no pacote instalado, prioriza seus diretórios no PATH e registra diretórios de DLL.
-- O spec inclui winpty-agent.exe, winpty.dll e conpty.dll, quando disponível, em winpty/ e na raiz do bundle.
-- O watchdog aguarda em intervalos de 2500 ms enquanto WinPTY estiver ativo; só aciona QProcess após detectar que o processo encerrou.
-
-Validação: `python -m compileall -q _MOTORES_/TERMINAIS _MOTORES_/EXECUTAVEL` concluída sem erros.

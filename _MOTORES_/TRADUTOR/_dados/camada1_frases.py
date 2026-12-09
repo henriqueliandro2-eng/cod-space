@@ -1143,3 +1143,43 @@ FRASES: list[tuple[str, str]] = [
     ("ambiguous column name",               "nome de coluna ambíguo"),
 
 ]
+
+FRASES_PYDOC: list[tuple[str, str]] = [
+    ("Help on built-in function", "Ajuda sobre função embutida"),
+    ("Help on built-in method", "Ajuda sobre método embutido"),
+    ("Help on function", "Ajuda sobre função"),
+    ("Help on class", "Ajuda sobre classe"),
+    ("Help on module", "Ajuda sobre módulo"),
+    ("Help on package", "Ajuda sobre pacote"),
+    ("Help on method", "Ajuda sobre método"),
+    ("in module builtins:", "do módulo builtins:"),
+    ("in module", "no módulo"),
+    ("No documentation found for", "Nenhuma documentação encontrada para"),
+    (
+        "Prints the values to a stream, or to sys.stdout by default.",
+        "Imprime os valores para um fluxo ou para sys.stdout por padrão.",
+    ),
+    (
+        "string inserted between values, default a space.",
+        "string inserida entre os valores; padrão: espaço.",
+    ),
+    (
+        "string appended after the last value, default a newline.",
+        "string adicionada após o último valor; padrão: nova linha.",
+    ),
+    (
+        "a file-like object (stream); defaults to the current sys.stdout.",
+        "objeto tipo arquivo (stream); padrão: sys.stdout.",
+    ),
+    (
+        "whether to forcibly flush the stream.",
+        "se o buffer do fluxo deve ser forçado a esvaziar.",
+    ),
+    ("Return None", "Retorna None"),
+    ("Return True", "Retorna True"),
+    ("Return False", "Retorna False"),
+    (
+        "Traceback (most recent call last):",
+        "Rastreamento (chamada mais recente por último):",
+    ),
+]

@@ -75,6 +75,7 @@ class PowerShellTerminalWidget(
         self._setup_watchdog.timeout.connect(self._ao_timeout_setup)
         self._armar_watchdog_setup()
         self.aviso_backend.connect(self._avisar_fallback_sem_tty)
+        self.destroyed.connect(self.encerrar_sessao)
         self.process = None
         self._stdout_decoder = novo_decodificador_utf8()
         self._stderr_decoder = novo_decodificador_utf8()

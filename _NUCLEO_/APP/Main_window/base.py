@@ -537,6 +537,9 @@ class MainWindowBase(QMainWindow):
                 self.painel_hen.arquivo_selecionado.connect(
                     self._abrir_arquivo_via_inteligencia_host
                 )
+                self.painel_hen.zerar_ia_solicitado.connect(
+                    self.painel_ia.zerar_estado_ia
+                )
             except Exception as exc:
                 from LOG_.log import log
                 log.erro(

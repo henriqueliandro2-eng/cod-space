@@ -182,7 +182,7 @@ class AbaWidget(QWidget):
             QPushButton { background: transparent; color: #555; border: none; font-size: 9px; padding: 0; }
             QPushButton:hover { color: #e06c75; }
         """)
-        self._btn_x.clicked.connect(lambda: self._tab_widget.fechar_aba(self._indice))
+        self._btn_x.clicked.connect(self._fechar_aba)
 
         lay.addWidget(self._lbl_icone)
         lay.addWidget(self._label)
@@ -191,6 +191,29 @@ class AbaWidget(QWidget):
 
         fm = self._label.fontMetrics()
         self.setFixedWidth(max(fm.horizontalAdvance(texto) + _ph + max(4, _ph - 2) + 16 + 5 + 6 + 5 + 16, 80))
+
+    def _fechar_aba(self):
+        if getattr(self, "_fechando", False):
+            return
+
+        tab_widget = self._tab_widget
+        indice = self._indice
+        if (
+            tab_widget is None
+            or indice < 0
+            or indice >= tab_widget.count()
+        ):
+            return
+        widget = tab_widget.widget(indice)
+        if widget is None:
+            return
+
+        self._fechando = True
+        self._btn_x.setEnabled(False)
+        tab_widget.fechar_aba(indice)
+        if tab_widget.widget(indice) is widget:
+            self._fechando = False
+            self._btn_x.setEnabled(True)
 
 
     @staticmethod

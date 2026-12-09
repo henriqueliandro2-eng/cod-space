@@ -16,6 +16,132 @@ import pathlib
 _SEP = "═" * 40
 
 
+def bloco_repositorio_e_ferramentas(
+    raiz: pathlib.Path | None,
+    arquivos_projeto: dict | None = None,
+) -> str:
+    """Monta o contexto obrigatório de repositório e ferramentas do sistema."""
+    if raiz is None:
+        raiz_abs = "(nenhum projeto aberto)"
+        entradas_raiz = "(nenhuma raiz ativa)"
+    else:
+        raiz_abs = str(raiz.resolve())
+        try:
+            entradas = sorted(
+                (p for p in raiz.iterdir()),
+                key=lambda p: p.name.casefold(),
+            )
+            entradas_raiz = "\n".join(
+                f"- {'arquivo' if p.is_file() else 'pasta'}: {p.name}"
+                for p in entradas
+            ) or "(raiz vazia)"
+        except OSError as exc:
+            entradas_raiz = f"(não foi possível listar a raiz: {exc})"
+
+    catalogo = """\
+CATÁLOGO COMPLETO DE FERRAMENTAS REAIS
+
+1. HEN-CRIAR — criar/substituir arquivo:
+   HEN-CRIAR: src/main.py
+   <<<CONTEUDO>>>
+   print("ok")
+   <<<FIM>>>
+
+2. HEN-EDITAR — substituir trecho exato:
+   HEN-EDITAR: src/main.py
+   <<<DE>>>
+   print("antes")
+   <<<PARA>>>
+   print("depois")
+   <<<FIM>>>
+
+3. HEN-DELETAR — apagar arquivo com backup:
+   HEN-DELETAR: src/antigo.py
+
+4. HEN-LER — ler arquivo:
+   HEN-LER: src/main.py
+
+5. HEN-LISTAR — listar diretório:
+   HEN-LISTAR: src/
+
+6. HEN-PATCH — editar arquivo aberto ou fechado:
+   HEN-PATCH: src/main.py
+   ANTES:
+   ```python
+   print("antes")
+   ```
+   DEPOIS:
+   ```python
+   print("depois")
+   ```
+
+7. HEN-EXEC — executar script Python em sandbox:
+   HEN-EXEC
+   <<<SCRIPT>>>
+   (raiz / "nota.txt").write_text("ok", encoding="utf-8")
+   <<<FIM>>>
+
+8. HEN-RUN — executar comando no terminal:
+   HEN-RUN: python -m pytest testes/
+
+9. HEN-PWSH — executar comando PowerShell:
+   HEN-PWSH: Get-ChildItem
+
+10. HEN-DEL — apagar arquivo com confirmação:
+    HEN-DEL: src/antigo.py
+
+11. HEN-GIT — executar comando Git:
+    HEN-GIT: git status
+
+12. HEN-PIP — instalar pacote na venv do projeto:
+    HEN-PIP: requests
+
+13. [VER:] — ler e injetar arquivo no contexto:
+    [VER: src/main.py]
+
+COMPATIBILIDADE LEGADA — chamadas textuais aceitas pelo handler
+
+14. list_files / hen_list_files / heim_list_files:
+    list_files(path="src")
+
+15. read_file / hen_read_file / heim_read_file:
+    read_file(path="src/main.py")
+
+16. write_file / hen_write_file / heim_write_file:
+    write_file(path="src/main.py", content="print('ok')")
+
+17. edit_file / hen_edit_file / heim_edit_file:
+    edit_file(path="src/main.py", old="print('antes')", new="print('depois')")
+
+18. apply_patch / replace_in_file / update_file:
+    apply_patch(path="src/main.py", old="print('antes')", new="print('depois')")
+
+Estas chamadas legadas são aceitas apenas para compatibilidade; o protocolo
+oficial recomendado continua sendo HEN-*."""
+
+    return f"""\
+{_SEP}
+REPOSITÓRIO ATIVO — CONTEXTO OBRIGATÓRIO
+{_SEP}
+Raiz absoluta do projeto: {raiz_abs}
+Entradas atuais da raiz:
+{entradas_raiz}
+
+Use sempre a raiz absoluta acima para reconhecer o projeto ativo.
+Todos os caminhos de ferramentas devem ser relativos a essa raiz.
+
+{catalogo}
+
+REGRA RÍGIDA DE EXECUÇÃO
+- Nunca escreva "Vou criar...", "Vou editar..." ou promessa equivalente sem emitir
+  o bloco de ferramenta correspondente na mesma resposta.
+- Nunca escreva "Projeto criado", "Arquivo criado", "Arquivo editado" ou um bloco
+  `memoria` afirmando que arquivos foram gravados sem ter emitido e executado
+  a ferramenta real correspondente.
+- Se não houver bloco de ferramenta válido, diga que nenhum arquivo foi gravado
+  e peça uma nova rodada com o bloco obrigatório."""
+
+
 def bloco_autonomia(raiz: pathlib.Path, arquivos_projeto: dict) -> str:
     """
     Gera o bloco de autonomia completo para injeção no system prompt.

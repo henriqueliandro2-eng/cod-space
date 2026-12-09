@@ -21,6 +21,7 @@ Controle:
   encerrar_threads  → bloqueia brevemente para fechar tudo ao fechar a IDE
 """
 import pathlib
+import re
 
 from PySide6.QtCore import Qt, QThread, QObject, Signal, Slot, QSize
 from LOG_.log import log
@@ -31,8 +32,18 @@ from .._regexes import (
     _eh_pergunta_simples,
     _RE_FERR_LER,
     _RE_FERR_LISTAR,
+    _RE_FERR_CRIAR,
+    _RE_FERR_DELETAR,
+    _RE_FERR_EDITAR,
     _RE_PLACEHOLDER,
+    _RE_CIRURGICO,
+    _RE_HEN_RUN,
+    _RE_HEN_PWSH,
+    _RE_HEN_DEL,
+    _RE_HEN_GIT,
     _RE_HEN_PIP,
+    _RE_HEN_EXEC,
+    _RE_VER,
     _RE_PIP_MENTION,
 )
 
@@ -301,16 +312,36 @@ class _OrquestradorMixin:
 
     def _resposta_tem_ferramenta(self, resposta: str) -> bool:
         """Detecta protocolos que exigem conclusão antes da resposta final."""
-        import re
-        return bool(
+        regexes = (
+            _RE_FERR_CRIAR,
+            _RE_FERR_DELETAR,
+            _RE_FERR_LER,
+            _RE_FERR_LISTAR,
+            _RE_FERR_EDITAR,
+            _RE_CIRURGICO,
+            _RE_HEN_RUN,
+            _RE_HEN_PWSH,
+            _RE_HEN_DEL,
+            _RE_HEN_GIT,
+            _RE_HEN_PIP,
+            _RE_HEN_EXEC,
+            _RE_VER,
+        )
+        return any(regex.search(resposta) for regex in regexes)
+
+    def _pedido_criacao_edicao_sem_ferramenta(self, resposta: str) -> bool:
+        """Avisa quando o pedido exige gravação, mas a resposta não tem bloco real."""
+        pedido = getattr(self, "_ultima_msg_usuario", "") or ""
+        pediu_gravacao = bool(
             re.search(
-                r"\bHEN-(?:RUN|PWSH|GIT|PIP|EXEC|CRIAR|EDITAR|PATCH|"
-                r"DELETAR|DEL|LER|LISTAR):?",
-                resposta,
+                r"\b(?:criar|crie|gera|gere|montar|monta|editar|edite|"
+                r"alterar|altere|modificar|modifique|corrigir|corrija|"
+                r"reescrever|reescreva|refatorar|refatore)\b",
+                pedido,
                 re.IGNORECASE,
             )
-            or "[VER:" in resposta
         )
+        return pediu_gravacao and not self._resposta_tem_ferramenta(resposta)
 
     def _iniciar_barreira_ferramentas(self, resposta: str) -> None:
         self._barreira_ferramentas_ativa = self._resposta_tem_ferramenta(resposta)
@@ -367,10 +398,20 @@ class _OrquestradorMixin:
         if self._ferramentas_pendentes:
             return
         if not self._resultados_ferramentas:
-            self._resultados_ferramentas.append(
-                "[RESULTADO DE FERRAMENTAS]\n"
-                "As ferramentas solicitadas neste turno foram concluídas."
+            log.aviso(
+                "ias_orquestrador.py",
+                "_finalizar_barreira_ferramentas",
+                "Barreira encerrada sem resultado real de ferramenta.",
             )
+            self._chat.append_mensagem(
+                "sistema",
+                "⚠️ Nenhuma ferramenta real foi extraída e executada neste turno. "
+                "Nenhum arquivo foi gravado.",
+            )
+            self._barreira_ferramentas_ativa = False
+            self._resposta_pendente_ferramentas = None
+            self._resultados_ferramentas = []
+            return
         self.historico_chat.append({
             # Resultado de ferramenta não é uma nova intenção do usuário.
             # Mantemos um papel não-usuário para impedir reinterpretação do
@@ -470,6 +511,13 @@ class _OrquestradorMixin:
         self._iniciar_barreira_ferramentas(resposta)
         if not self._barreira_ferramentas_ativa:
             self.historico_chat.append({"role": "assistant", "content": resposta})
+            if self._pedido_criacao_edicao_sem_ferramenta(resposta):
+                self._chat.append_mensagem(
+                    "sistema",
+                    "⚠️ A resposta não contém um bloco válido de HEN-CRIAR/HEN-EDITAR. "
+                    "Nenhum arquivo foi gravado. Solicite uma nova rodada emitindo "
+                    "o bloco de ferramenta correspondente.",
+                )
         if not _RE_FERR_LER.search(resposta) and not _RE_FERR_LISTAR.search(resposta):
             self._ler_consecutivo = 0
 

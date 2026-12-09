@@ -528,6 +528,12 @@ class _HandlersMixin:
                     pill.concluir(
                         True, f"'{arquivo_alvo}' atualizado no editor; Ctrl+Z desfaz."
                     )
+                    self._registrar_resultado_ferramenta({
+                        "ok": True,
+                        "tool": "PATCH",
+                        "path": arquivo_alvo,
+                        "summary": "Arquivo atualizado via HEN-PATCH",
+                    })
                     continue
 
             # Se o arquivo não está aberto, ou o editor não está ativo no
@@ -544,6 +550,12 @@ class _HandlersMixin:
                 pill.concluir(
                     True, f"'{arquivo_alvo}' atualizado em disco."
                 )
+                self._registrar_resultado_ferramenta({
+                    "ok": True,
+                    "tool": "PATCH",
+                    "path": arquivo_alvo,
+                    "summary": "Arquivo atualizado via HEN-PATCH",
+                })
             else:
                 detalhe = (
                     resultado_editor.message
@@ -788,6 +800,12 @@ class _HandlersMixin:
 
                 stdout = res.get("stdout", "").strip()
                 pill.concluir(True, detalhe, stdout[:500] if stdout else "")
+                self._registrar_resultado_ferramenta({
+                    "ok": True,
+                    "tool": "EXEC",
+                    "path": "",
+                    "summary": detalhe,
+                })
                 diagnostico_workers.event(
                     "RESULT_EMITTED",
                     task=task,
@@ -805,6 +823,13 @@ class _HandlersMixin:
             else:
                 erro = res.get("erro", "erro desconhecido")
                 pill.concluir(False, erro)
+                self._registrar_resultado_ferramenta({
+                    "ok": False,
+                    "tool": "EXEC",
+                    "path": "",
+                    "summary": "Falha no HEN-EXEC",
+                    "error": erro,
+                })
                 diagnostico_workers.event(
                     "ERROR",
                     task=task,
@@ -882,6 +907,12 @@ class _HandlersMixin:
             )
             if res.get("ok"):
                 self._atualizar_arvore_host(self._raiz)
+                self._registrar_resultado_ferramenta({
+                    "ok": True,
+                    "tool": "DEL",
+                    "path": rel,
+                    "summary": "Arquivo deletado com sucesso",
+                })
             else:
                 self._resultado_ferramenta_async(
                     f"[RESULTADO HEN-DEL: {rel}]\nFalha: {res.get('error', '')}"

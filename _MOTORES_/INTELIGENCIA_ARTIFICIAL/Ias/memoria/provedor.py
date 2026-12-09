@@ -154,13 +154,53 @@ class ProvedorHen(BaseChatModel):
             f"tipo={self.tipo} | url={self.url_base} | modelo={self.modelo}",
         )
 
-        if self.tipo == "interna":
+        streamed_chars = 0
+        erro_stream: Exception | None = None
+        try:
+            fonte = (
+                self._stream_ollama(msgs, run_manager)
+                if self.tipo == "interna"
+                else self._stream_rede(msgs, run_manager)
+            )
+            for chunk in fonte:
+                conteudo = chunk.content or ""
+                if conteudo:
+                    streamed_chars += len(str(conteudo))
+                yield chunk
+        except Exception as exc:
+            erro_stream = exc
 
-            yield from self._stream_ollama(msgs, run_manager)
+        if streamed_chars > 0 and erro_stream is not None:
+            raise erro_stream
+        if streamed_chars > 0:
+            return
 
-        else:
-
-            yield from self._stream_rede(msgs, run_manager)
+        motivo = (
+            f" ({erro_stream})"
+            if erro_stream is not None
+            else " (stream encerrou sem conteúdo)"
+        )
+        log.aviso(
+            "memoria/provedor.py",
+            "_stream",
+            f"Streaming vazio; usando chamada síncrona no mesmo provedor{motivo}",
+        )
+        resultado = self._generate(
+            messages,
+            stop=stop,
+            run_manager=run_manager,
+            **kwargs,
+        )
+        texto = resultado.generations[0].message.content or ""
+        if not texto:
+            raise RuntimeError(
+                "A IA não retornou conteúdo nem no streaming nem na chamada síncrona. "
+                "Selecione um modelo específico nas configurações da IA "
+                "(em vez de openrouter/free)."
+            )
+        if run_manager:
+            run_manager.on_llm_new_token(str(texto))
+        yield ChatGenerationChunk(message=AIMessageChunk(content=str(texto)))
 
     # ── Implementações OpenAI-compatible (rede) ───────────────────────────────
 

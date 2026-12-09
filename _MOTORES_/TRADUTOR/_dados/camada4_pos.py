@@ -78,6 +78,45 @@ _REDUNDANCIAS: list[tuple[re.Pattern, str]] = [
 # Espaços duplos, linhas com só espaços, etc.
 _RE_ESPACOS_DUPLOS = re.compile(r'  +')
 _RE_LINHA_SO_ESPACOS = re.compile(r'^\s+$', re.MULTILINE)
+_ROTULOS_ERRO_PT = {
+    "AttributeError": "Erro de atributo",
+    "KeyError": "Erro de chave",
+    "TypeError": "Erro de tipo",
+    "ValueError": "Erro de valor",
+    "IndexError": "Erro de índice",
+    "NameError": "Erro de nome",
+    "ImportError": "Erro de importação",
+    "ModuleNotFoundError": "Módulo não encontrado",
+    "FileNotFoundError": "Arquivo não encontrado",
+    "PermissionError": "Erro de permissão",
+    "IsADirectoryError": "É um diretório",
+    "NotADirectoryError": "Não é um diretório",
+    "FileExistsError": "Arquivo já existe",
+    "OSError": "Erro do sistema operacional",
+    "IOError": "Erro de E/S",
+    "EOFError": "Erro de fim de arquivo",
+    "UnicodeDecodeError": "Erro de decodificação Unicode",
+    "UnicodeEncodeError": "Erro de codificação Unicode",
+    "ZeroDivisionError": "Erro de divisão por zero",
+    "OverflowError": "Erro de estouro",
+    "MemoryError": "Erro de memória",
+    "RecursionError": "Erro de recursão",
+    "RuntimeError": "Erro em tempo de execução",
+    "StopIteration": "Iteração encerrada",
+    "NotImplementedError": "Não implementado",
+    "SyntaxError": "Erro de sintaxe",
+    "IndentationError": "Erro de indentação",
+    "TabError": "Erro de tabulação",
+    "UnboundLocalError": "Variável local não vinculada",
+    "ConnectionRefusedError": "Conexão recusada",
+    "ConnectionResetError": "Conexão resetada",
+    "ConnectionAbortedError": "Conexão abortada",
+    "TimeoutError": "Tempo esgotado",
+    "BrokenPipeError": "Pipe quebrado",
+    "DeprecationWarning": "Aviso de descontinuação",
+    "RuntimeWarning": "Aviso de tempo de execução",
+    "UserWarning": "Aviso do usuário",
+}
 
 def restaurar(texto: str, cofre: "_Cofre | dict") -> str:
     """
@@ -100,6 +139,17 @@ def remover_redundancias(texto: str) -> str:
         texto = padrao.sub(substituto, texto)
 
     return texto
+
+
+def traduzir_rotulos_erros(texto: str) -> str:
+    """Traduz nomes de exceção no início de linhas de diagnóstico."""
+    for nome, rotulo in _ROTULOS_ERRO_PT.items():
+        padrao = re.compile(
+            rf"(?m)^([ \t]*){re.escape(nome)}(?=:|[ \t]*$)"
+        )
+        texto = padrao.sub(rf"\1{rotulo}", texto)
+    return texto
+
 
 def corrigir_capitalizacao(texto: str) -> str:
     """

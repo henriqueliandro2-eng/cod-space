@@ -247,7 +247,13 @@ class TabWidget(QTabWidget):
         return indice
 
     def fechar_aba(self, indice: int):
+        if indice < 0 or indice >= self.count():
+            return
+
         widget = self.widget(indice)
+        if widget is None:
+            return
+
         if getattr(widget, "objectName", lambda: "")() == "painel_navegador":
             encerrar = getattr(widget, "encerrar", None)
             if callable(encerrar):

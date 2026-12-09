@@ -15,9 +15,11 @@ API pública:
   set_nucleo(nucleo)          → conecta contexto do Núcleo ao system prompt
 """
 import json
+import gc
 import os
 import pathlib
 import re
+import shutil
 from collections.abc import Mapping
 from COMPARTILHADO_.UTILITARIOS.icones import icone_tema
 from LOG_.log import log
@@ -876,6 +878,66 @@ class PainelIA(_HandlersMixin, _OrquestradorMixin, QFrame):
             "sistema",
             f"Projeto {raiz.name} pronto. Envie uma mensagem para iniciar a IA."
         )
+
+    def zerar_estado_ia(self) -> bool:
+        """Apaga .hen/ia e reinicia o estado em memória do projeto atual."""
+        raiz = self._raiz
+        if raiz is None:
+            return False
+
+        try:
+            self._parar_ia()
+        except Exception as exc:
+            log.erro("painel_ia.py", "zerar_estado_ia", str(exc))
+
+        self._grafo = None
+        self._grafo_lazy = False
+        self._usando_grafo = False
+        self._grafo_reinicio_pendente = False
+        gc.collect()
+
+        pasta_ia = raiz / ".hen" / "ia"
+        try:
+            if pasta_ia.exists():
+                shutil.rmtree(pasta_ia)
+            pasta_ia.mkdir(parents=True, exist_ok=True)
+        except Exception as exc:
+            log.erro("painel_ia.py", "zerar_estado_ia", str(exc))
+            return False
+
+        self.historico_chat = []
+        self._arquivos_projeto = {}
+        self._contexto_indice_projeto = ""
+        self._ia_preparada = False
+        self._ia_preparando = False
+        self._mensagem_pendente_preparacao = None
+        self._arquivos_pendentes_preparacao.clear()
+        self._contextos_pendentes_preparacao.clear()
+        self._mensagens_pendentes.clear()
+        self._ultima_resposta_ia = ""
+        self._ultima_msg_usuario = ""
+        self._plano_pendente = None
+        self._ia_iter = 0
+        self._ler_consecutivo = 0
+        self._editar_consecutivo = 0
+        self._ferramentas_turno = 0
+        self._barreira_ferramentas_ativa = False
+        self._ferramentas_pendentes = 0
+        self._resultados_ferramentas = []
+
+        self._hen = henManager()
+        self._hen.carregar(raiz)
+        self._hen_interrogacao = HenInterrogacaoManager()
+        self._hen_interrogacao.carregar(raiz)
+
+        self._chat.carregar_arquivos_projeto({})
+        self._chat.limpar()
+        self._chat.set_digitando(False)
+        self._set_status(None, "")
+        self.hen_disponivel.emit(False)
+        self._atualizar_tokens()
+        log.ok("painel_ia.py", "zerar_estado_ia", "Estado da IA zerado")
+        return True
     def _iniciar_leitura_projeto(
         self, raiz: pathlib.Path, geracao: int | None = None
     ) -> None:
@@ -1279,7 +1341,22 @@ class PainelIA(_HandlersMixin, _OrquestradorMixin, QFrame):
 
     # ⚠️  except genérico vazio
     def _montar_system_prompt(self, indice_projeto: str | None = None):
-        sys_content = _SYSTEM_BASE
+        try:
+            from .ferramentas.ias_autonomia import (
+                bloco_repositorio_e_ferramentas,
+            )
+            _topo = bloco_repositorio_e_ferramentas(
+                self._raiz,
+                self._arquivos_projeto or {},
+            )
+        except Exception as exc:
+            log.erro(
+                "painel_ia.py",
+                "_montar_system_prompt",
+                f"contexto obrigatório: {exc}",
+            )
+            _topo = ""
+        sys_content = (_topo + "\n\n" if _topo else "") + _SYSTEM_BASE
         # _INFRA_CONHECIMENTO_ — só injeta quando o projeto ativo é o próprio hen-ia
         _e_projeto_hen = (
             self._raiz is not None

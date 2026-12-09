@@ -81,8 +81,35 @@ def respondedor(state: "EstadoHen", config: RunnableConfig = None) -> dict:
     # que chama run_manager.on_llm_new_token(delta) → _EmissorChunk → Signal.
     conteudo = ""
     stream_kwargs = {"config": config} if config is not None else {}
-    for chunk in provedor.stream(msgs_para_ia, **stream_kwargs):
-        conteudo += chunk.content or ""
+    try:
+        for chunk in provedor.stream(msgs_para_ia, **stream_kwargs):
+            conteudo += str(chunk.content or "")
+    except Exception as exc:
+        if conteudo:
+            raise
+        log.aviso(
+            "memoria/nos/respondedor.py",
+            "respondedor",
+            f"Streaming falhou sem conteúdo; usando invoke síncrono: {exc}",
+        )
+
+    if not conteudo:
+        try:
+            resposta_sinc = provedor.invoke(msgs_para_ia, **stream_kwargs)
+            conteudo = str(resposta_sinc.content or "")
+        except Exception as exc:
+            raise RuntimeError(
+                "A IA não retornou conteúdo no streaming nem na chamada síncrona. "
+                "Selecione um modelo específico nas configurações da IA "
+                "(em vez de openrouter/free)."
+            ) from exc
+
+    if not conteudo:
+        raise RuntimeError(
+            "A IA retornou conteúdo vazio no streaming e na chamada síncrona. "
+            "Selecione um modelo específico nas configurações da IA "
+            "(em vez de openrouter/free)."
+        )
 
     log.ok("memoria/nos/respondedor.py", "respondedor",
            f"Resposta recebida ({len(conteudo)} chars)")

@@ -259,6 +259,7 @@ class GrafoWorker(QObject):
                     conn = sqlite3.connect(
                         str(caminho_db),
                         check_same_thread=False,
+                        timeout=30.0,
                     )
                     conn.execute("PRAGMA journal_mode=WAL;")
                     conn.execute("PRAGMA foreign_keys=ON;")
@@ -270,9 +271,8 @@ class GrafoWorker(QObject):
                         "fronteira 04 — depois de criar SqliteSaver",
                     )
                 except Exception as exc:
-                    # O checkpoint é opcional. A ausência de
-                    # langgraph-checkpoint-sqlite não deve impedir a IA de
-                    # usar o grafo sem persistência.
+                    # SQLite corrompido ou checkpoint indisponível não deve
+                    # impedir a IA. Usa memória volátil para esta execução.
                     self._checkpointer = None
                     if self._sqlite_conn is not None:
                         try:
@@ -280,10 +280,25 @@ class GrafoWorker(QObject):
                         except Exception:
                             pass
                         self._sqlite_conn = None
+                    try:
+                        from langgraph.checkpoint.memory import MemorySaver
+                        self._checkpointer = MemorySaver()
+                        log.aviso(
+                            "memoria/grafo.py",
+                            "GrafoWorker.rodar",
+                            f"SQLite indisponível; usando MemorySaver: {exc}",
+                        )
+                    except Exception as memory_exc:
+                        log.info(
+                            "memoria/grafo.py",
+                            "GrafoWorker.rodar",
+                            f"MemorySaver indisponível; grafo sem checkpoint: "
+                            f"{memory_exc}",
+                        )
                     log.info(
                         "memoria/grafo.py",
                         "GrafoWorker.rodar",
-                        f"checkpoint indisponível — grafo sem persistência: {exc}",
+                        f"checkpoint indisponível — continuando: {exc}",
                     )
                 log.info(
                     "memoria/grafo.py",
@@ -315,6 +330,17 @@ class GrafoWorker(QObject):
                     except Exception:
                         pass
                 return
+            finally:
+                if self._grafo is None and self._sqlite_conn is not None:
+                    try:
+                        self._sqlite_conn.close()
+                    except Exception as exc:
+                        log.aviso(
+                            "memoria/grafo.py",
+                            "GrafoWorker.rodar",
+                            f"não foi possível fechar SQLite: {exc}",
+                        )
+                    self._sqlite_conn = None
 
         if self._grafo is None:
             msg = "Grafo não disponível — langgraph não instalado ou falha na compilação."

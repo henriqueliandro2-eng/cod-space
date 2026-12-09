@@ -877,24 +877,14 @@ class PtyBackend:
                     )
                     pass
             else:
-                try:
-                    self.process.terminate()
-                except (AttributeError, RuntimeError):
-                    pass
+                self._encerrar_qprocess(timeout)
 
-            if pid:
-                self._taskkill(pid, force=False)
-            self._aguardar_windows(timeout)
-            if pid:
-                self._taskkill(pid, force=True)
-            if self._mode == "qprocess":
-                try:
-                    if self.esta_ativo():
-                        self.process.kill()
-                        self.process.waitForFinished(300)
-                except (AttributeError, RuntimeError):
-                    pass
-            else:
+            if self._mode == "winpty":
+                if pid:
+                    self._taskkill(pid, force=False)
+                self._aguardar_windows(timeout)
+                if pid:
+                    self._taskkill(pid, force=True)
                 try:
                     if self.esta_ativo():
                         self._terminar_winpty()
@@ -904,6 +894,38 @@ class PtyBackend:
             return True
 
         return False
+
+    def _encerrar_qprocess(self, timeout):
+        processo = self.process
+        if processo is None:
+            return
+
+        try:
+            processo.terminate()
+        except (AttributeError, RuntimeError):
+            pass
+        try:
+            processo.waitForFinished(1000)
+        except (AttributeError, RuntimeError):
+            pass
+
+        pid = self._obter_pid()
+        if pid:
+            self._taskkill(pid, force=False)
+        self._aguardar_windows(timeout)
+        if pid:
+            self._taskkill(pid, force=True)
+
+        if not self.esta_ativo():
+            return
+        try:
+            processo.kill()
+        except (AttributeError, RuntimeError):
+            pass
+        try:
+            processo.waitForFinished(3000)
+        except (AttributeError, RuntimeError):
+            pass
 
     @staticmethod
     def _sinalizar_grupo(grupo, sinal):
