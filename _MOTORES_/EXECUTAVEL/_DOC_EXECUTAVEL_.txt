@@ -13,7 +13,8 @@ O build local usa `.hen/executavel/`; o Release remoto usa exclusivamente
 
 1. A aba Executável salva nome, versão, ícone e arquivo Python de entrada.
    O painel também permite editar o `.gitignore` real da raiz do projeto.
-   Salvar não executa `pip freeze`; isso fica no Auto-detectar em segundo plano.
+   Salvar não executa `pip freeze`; isso fica em Sincronizar projeto, em
+   segundo plano.
 2. ExecutavelExplorer identifica a `.venv` do projeto ativo e pode gerar
    `requirements.txt`, árvore de arquivos, imports ocultos e dados de runtime.
    A auto-detecção roda em segundo plano para manter a interface responsiva e
@@ -77,10 +78,12 @@ compartilhadas pela rotina de build; elas continuam sendo responsabilidade da
 
 Na primeira entrada no modo Release, a IDE cria `release.json` com metadados
 leves do Local (nome, versão, arquivo inicial, ícone, imports ocultos e
-requirements), sem copiar `add_data` ou pastas pesadas. **Copiar configuração
-do Local** é uma ação opcional e mantém os arquivos extras separados. **Limpar
-configuração do Release** pede confirmação e remove toda a pasta
-`.hen/release/` e o workflow correspondente.
+requirements), sem copiar `add_data` ou pastas pesadas. **Sincronizar projeto**
+atualiza as configurações de build e executa a detecção de dependências e
+arquivos; pede confirmação antes de substituir ajustes de build diferentes e
+preserva nome, versão e repositório externo já configurados. **Limpar Release**
+pede confirmação e remove toda a pasta `.hen/release/` e o workflow
+correspondente, sem alterar a conta GitHub nem o token.
 
 As listas de requirements e arquivos extras do Release são salvas somente em
 `.hen/release/release.json`. Alternar entre Local e Release carrega e salva

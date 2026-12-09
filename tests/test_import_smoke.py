@@ -95,6 +95,12 @@ from _MOTORES_.GITS.git_api import GitHubAPI
 from _MOTORES_.GITS.git_gerente import GerenciadorGit
 import _NUCLEO_.APP.Boas_Vindas.janela_picker
 import _MOTORES_.GITS.c__git_ui_projeto._projeto
+from _MOTORES_.EXECUTAVEL.release import processo_release
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest import mock
+import COMPARTILHADO_.versionamento as versionamento
 
 instances = (
     ConfiguracaoGitHub(),
@@ -106,6 +112,54 @@ assert [type(instance).__name__ for instance in instances] == [
     "ConfiguracaoGitHub", "GerenciadorAuth", "GitHubAPI", "GerenciadorGit"
 ]
 print("GitHub and Launcher imports/instances OK")
+
+class ReleaseHost:
+    def __init__(self):
+        self.calls = []
+    def github_session_available(self):
+        return True
+    def git_has_repository(self, _path):
+        return True
+    def github_repository_url(self, _path):
+        return "https://github.com/example/project.git"
+    def github_missing_scopes(self, _scopes):
+        return []
+    def git_branch(self, _path):
+        return "main"
+    def run_git(self, arguments, _path, authenticated=False):
+        self.calls.append((list(arguments), authenticated))
+        return SimpleNamespace(ok=True, saida="", erro="")
+
+with TemporaryDirectory() as temporary:
+    root = Path(temporary)
+    (root / "VERSION").write_text("v0.1.11\n", encoding="utf-8")
+    release_dir = root / ".hen" / "release"
+    release_dir.mkdir(parents=True)
+    (release_dir / "release.json").write_text(
+        '{"nome":"Aplicativo","versao":"0.1.11"}', encoding="utf-8"
+    )
+    host = ReleaseHost()
+    thread = processo_release.ProcessoReleaseThread(
+        str(root), "v0.1.11", ["release.json"], host
+    )
+    with (
+        mock.patch.object(processo_release, "atualizar_readme_release"),
+        mock.patch.object(
+            versionamento, "obter_versao_atual", return_value="v0.1.11"
+        ),
+        mock.patch.object(versionamento, "comparar_versoes", return_value=0),
+    ):
+        thread.run()
+
+remote_calls = [
+    (arguments, authenticated)
+    for arguments, authenticated in host.calls
+    if arguments and arguments[0] in {"ls-remote", "fetch", "pull", "push"}
+]
+assert remote_calls and all(authenticated for _, authenticated in remote_calls)
+assert any(arguments[0] == "ls-remote" for arguments, _ in remote_calls)
+assert any(arguments[0] == "push" for arguments, _ in remote_calls)
+print("Release tag lookup and push use authenticated Git")
 '''
 
 

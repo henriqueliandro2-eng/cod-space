@@ -4,7 +4,7 @@ ExecutavelExplorer — painel visual para executavel.json por projeto.
 
 Layout:
   ┌─ Cabeçalho ─────────────────────────────────────────────────────────┐
-  │  🔍 Auto-detectar  |  ⬆ Salvar  |  ▶ Criar exe                    │
+  │  Sincronizar projeto  |  Salvar  |  Criar executável              │
   ├──────────────────────────┬──────────────────────────────────────────┤
   │  requirements.txt        │  Formulário                               │
   │  (read-only)             │    BUILD:      Modo / onefile / console   │
@@ -700,7 +700,6 @@ class ExecutavelExplorer(QWidget):
         self._terminal_output:    QPlainTextEdit | None = None
         self._frame_terminal:     QWidget        | None = None
         self._btn_auto:           QPushButton    | None = None
-        self._btn_copiar_local:   QPushButton    | None = None
         self._btn_limpar_release: QPushButton    | None = None
         self._lbl_aviso_tamanho_release: QLabel | None = None
 
@@ -883,36 +882,28 @@ class ExecutavelExplorer(QWidget):
         self._lbl_status.setStyleSheet("font-size:10px; color:#666;")
         lay_cab.addWidget(self._lbl_status)
 
-        self._btn_auto = QPushButton("🔍 Auto-detectar")
+        self._btn_auto = QPushButton("Sincronizar projeto")
         self._btn_auto.setFixedHeight(24)
         self._btn_auto.setToolTip(
-            "Analisa o projeto (requirements, imports, assets) e atualiza\n"
-            "os campos AUTO-GERADO da configuração ativa automaticamente."
+            "Sincroniza arquivo inicial, ícone e flags do build local para o "
+            "Release sem substituir nome, versão ou repositório externo já "
+            "configurados; pede confirmação para substituir ajustes de build "
+            "diferentes e depois detecta dependências e arquivos do projeto."
         )
-        self._btn_auto.clicked.connect(self._auto_detectar)
+        self._btn_auto.clicked.connect(self._sincronizar_projeto)
         lay_cab.addWidget(self._btn_auto)
 
-        self._btn_copiar_local = QPushButton("Copiar configuração do Local")
-        self._btn_copiar_local.setFixedHeight(24)
-        self._btn_copiar_local.setToolTip(
-            "Substitui a configuração do Release com metadados do Local. "
-            "Arquivos add_data não são copiados."
-        )
-        self._btn_copiar_local.clicked.connect(self._copiar_configuracao_local)
-        self._btn_copiar_local.setVisible(False)
-        lay_cab.addWidget(self._btn_copiar_local)
-
-        self._btn_limpar_release = QPushButton("Limpar configuração do Release")
+        self._btn_limpar_release = QPushButton("Limpar Release")
         self._btn_limpar_release.setFixedHeight(24)
         self._btn_limpar_release.setToolTip(
             "Remove a configuração e os arquivos gerados do Release, "
-            "após confirmação."
+            "após confirmação. A conta GitHub e o token não são alterados."
         )
         self._btn_limpar_release.clicked.connect(self._limpar_configuracao_release)
         self._btn_limpar_release.setVisible(False)
         lay_cab.addWidget(self._btn_limpar_release)
 
-        self._btn_salvar = QPushButton("⬆  Salvar")
+        self._btn_salvar = QPushButton("Salvar")
         self._btn_salvar.setFixedHeight(24)
         self._btn_salvar.clicked.connect(self._salvar)
         lay_cab.addWidget(self._btn_salvar)
@@ -926,7 +917,7 @@ class ExecutavelExplorer(QWidget):
         self._btn_build.clicked.connect(self._ao_clicar_principal)
         lay_cab.addWidget(self._btn_build)
 
-        self._btn_stop = QPushButton("■  Parar")
+        self._btn_stop = QPushButton("Parar")
         self._btn_stop.setFixedHeight(24)
         self._btn_stop.setEnabled(False)
         self._btn_stop.setToolTip(
@@ -1007,7 +998,7 @@ class ExecutavelExplorer(QWidget):
         self._txt_requirements.setFont(QFont("Consolas", 8))
         self._txt_requirements.setPlaceholderText(
             "requirements.txt ainda não gerado\n\n"
-            "Clique  🔍 Auto-detectar  para\n"
+            "Clique em  Sincronizar projeto  para\n"
             "rodar pip freeze e preencher."
         )
         self._txt_requirements.setStyleSheet(
@@ -1181,7 +1172,7 @@ class ExecutavelExplorer(QWidget):
         # ── AUTO-GERADO — só leitura (dependencias + add_data) ───────────
         self._lay_corpo.addWidget(self._bloco_titulo("AUTO-GERADO"))
         lbl_auto_info = QLabel(
-            "Atualizado automaticamente pelo 🔍 Auto-detectar."
+            "Atualizado automaticamente por Sincronizar projeto."
         )
         lbl_auto_info.setStyleSheet("font-size:9px; color:#4a5a4a;")
         self._lay_corpo.addWidget(lbl_auto_info)
@@ -1193,7 +1184,7 @@ class ExecutavelExplorer(QWidget):
             itens = dados.get(chave, [])
             n     = len(itens)
             if n == 0:
-                resumo = "—  nenhum (clique Auto-detectar)"
+                resumo = "—  nenhum (clique Sincronizar projeto)"
             elif chave == "add_data":
                 origens = [i.get("origem", "?") if isinstance(i, dict) else str(i)
                            for i in itens[:3]]
@@ -1215,7 +1206,7 @@ class ExecutavelExplorer(QWidget):
         self._lay_corpo.addWidget(self._bloco_titulo("HIDDEN IMPORTS"))
         lbl_hi_info = QLabel(
             "Módulos que o PyInstaller não detecta automaticamente.\n"
-            "Preenchido pelo Auto-detectar — edite se precisar ajustar."
+            "Preenchido por Sincronizar projeto — edite se precisar ajustar."
         )
         lbl_hi_info.setStyleSheet("font-size:9px; color:#555;")
         self._lay_corpo.addWidget(lbl_hi_info)
@@ -1285,7 +1276,7 @@ class ExecutavelExplorer(QWidget):
         # ── Arquivos/Pastas extras (manual) ───────────────────────────
         self._lay_corpo.addWidget(self._bloco_titulo("ARQUIVOS / PASTAS EXTRAS"))
         lbl_ext_info = QLabel(
-            "Arquivos não detectados pelo Auto-detectar que o app usa em runtime.\n"
+            "Arquivos não detectados por Sincronizar projeto que o app usa em runtime.\n"
             "Origem: caminho relativo ao projeto. Destino: pasta dentro do bundle."
         )
         lbl_ext_info.setStyleSheet("font-size:9px; color:#555;")
@@ -1513,14 +1504,12 @@ class ExecutavelExplorer(QWidget):
         em_release = self._modo == "release"
         if self._btn_auto is not None:
             self._btn_auto.setVisible(True)
-        if self._btn_copiar_local is not None:
-            self._btn_copiar_local.setVisible(em_release)
         if self._btn_limpar_release is not None:
             self._btn_limpar_release.setVisible(em_release)
         if self._btn_build is None:
             return
         if em_release:
-            self._btn_build.setText("🚀  Enviar release")
+            self._btn_build.setText("Enviar release")
             self._btn_build.setToolTip(
                 "Usa a configuração separada de .hen/release/release.json, "
                 "envia os arquivos de configuração e cria a tag para o GitHub Actions."
@@ -1532,40 +1521,55 @@ class ExecutavelExplorer(QWidget):
                 "Só instala na .venv do projeto se não encontrar em nenhuma."
             )
 
-    def _copiar_configuracao_local(self) -> None:
+    def _sincronizar_projeto(self) -> None:
         from COMPARTILHADO_.UTILITARIOS.hen_pou_pap import henPopup as HenPopup
 
         raiz = self._raiz_projeto()
-        if self._modo != "release" or not os.path.isdir(raiz):
+        if not os.path.isdir(raiz):
             return
-        if not HenPopup.confirmar(
-            "Copiar configuração do Local",
-            "A configuração do Release será substituída pelos metadados e "
-            "dependências da configuração Local.",
-            informativo=(
-                "Os arquivos extras do Local não serão copiados. A lista "
-                "ARQUIVOS / PASTAS EXTRAS do Release continuará separada."
-            ),
-            parent=self,
-        ):
-            return
-        try:
-            copiar_config_local_para_release(raiz)
-            if self._painel_executavel is not None:
-                self._painel_executavel.set_projeto(raiz)
-            self._atualizar_watcher_config()
-            self._carregar()
-            self._notificar(
-                "Configuração do Local copiada; add_data permaneceu separado.",
-                cor="#4a9fd9",
-                duracao=5000,
-            )
-        except Exception as exc:
-            HenPopup.erro(
-                "Falha ao copiar configuração",
-                f"Não foi possível copiar a configuração do Local:\n{exc}",
-                parent=self,
-            )
+        if self._modo == "release":
+            if not self._salvar():
+                return
+            try:
+                local = ler_config_executavel_se_existir(raiz)
+                atual = ler_config_release_se_existir(raiz)
+                campos_build = {
+                    "ponto_entrada": "Arquivo inicial",
+                    "icone": "Ícone",
+                    "console": "Opção de console",
+                }
+                conflitos = [
+                    rotulo
+                    for campo, rotulo in campos_build.items()
+                    if atual.get(campo) not in (None, "")
+                    and atual.get(campo) != local.get(campo)
+                ]
+                if conflitos and not HenPopup.confirmar(
+                    "Sincronizar projeto",
+                    "Substituir configurações de build diferentes no Release?",
+                    informativo=(
+                        "Serão atualizados: "
+                        + ", ".join(conflitos)
+                        + ". Nome, versão e repositório externo já preenchidos "
+                        "serão preservados."
+                    ),
+                    parent=self,
+                ):
+                    return
+                copiar_config_local_para_release(raiz)
+                if self._painel_executavel is not None:
+                    self._painel_executavel.set_projeto(raiz)
+                self._atualizar_watcher_config()
+                self._carregar()
+            except Exception as exc:
+                log.erro(_ARQ, "_sincronizar_projeto", str(exc))
+                HenPopup.erro(
+                    "Falha ao sincronizar projeto",
+                    f"Não foi possível sincronizar a configuração local:\n{exc}",
+                    parent=self,
+                )
+                return
+        self._auto_detectar()
 
     def _limpar_configuracao_release(self) -> None:
         from COMPARTILHADO_.UTILITARIOS.hen_pou_pap import henPopup as HenPopup
@@ -1576,7 +1580,7 @@ class ExecutavelExplorer(QWidget):
         if self._modo != "release":
             return
         if not HenPopup.confirmar(
-            "Limpar configuração do Release",
+            "Limpar Release",
             "Remover a configuração e os arquivos gerados do Release?",
             informativo=(
                 "Será removida toda a pasta .hen/release/, inclusive arquivos "
@@ -1665,7 +1669,8 @@ class ExecutavelExplorer(QWidget):
 
         Lê os arquivos da pasta do modo selecionado.
         Se arvore.txt ainda não existir, monta a prévia da árvore em memória
-        usando a raiz do projeto, sem executar Auto-detectar ou iniciar o build.
+        usando a raiz do projeto, sem executar Sincronizar projeto ou iniciar
+        o build.
         """
         pasta = self._pasta_exe()
 
@@ -1682,7 +1687,7 @@ class ExecutavelExplorer(QWidget):
             else:
                 self._txt_requirements.setPlainText(
                     "# requirements.txt ainda não gerado\n"
-                    "# Clique  🔍 Auto-detectar  para criar.")
+                    "# Clique em  Sincronizar projeto  para criar.")
 
         # ── árvore (lê o arquivo que acabou de ser gravado) ──────────────
         if self._txt_arvore is not None:
@@ -2654,7 +2659,6 @@ class ExecutavelExplorer(QWidget):
 
         aplicar(self._btn_auto, fundo, texto_botao, hover, borda)
         aplicar(self._btn_salvar, fundo, texto_botao, hover, borda)
-        aplicar(self._btn_copiar_local, fundo, texto_botao, hover, borda)
         aplicar(self._btn_limpar_release, fundo, texto_botao, hover, borda)
         aplicar(
             self._btn_build, principal, texto_principal,

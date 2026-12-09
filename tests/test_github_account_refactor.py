@@ -23,6 +23,7 @@ from _MOTORES_.GITS.git_api import GitHubAPI
 from _MOTORES_.GITS.git_gerente import GerenciadorGit, ResultadoGit
 from _MOTORES_.GITS.git_autentica import GerenciadorAuth
 from _NUCLEO_.APP.executable_host_adapter import LegacyMainWindowExecutableHost
+from _MOTORES_.EXECUTAVEL import config as executavel_config
 
 
 class TestImportGitHubProjetoCompatibility(unittest.TestCase):
@@ -253,6 +254,98 @@ class TestContaGitHubCentral(unittest.TestCase):
                     self.assertEqual(
                         git.executar_autenticado.call_args.args[2], "token-dois"
                     )
+
+    def test_release_git_remoto_usa_helper_autenticado_sem_expor_token(self):
+        with tempfile.TemporaryDirectory() as diretorio:
+            pasta = Path(diretorio)
+            token = "token-privado-de-teste"
+            with (
+                mock.patch.object(git_config, "_PASTA", pasta),
+                mock.patch.object(git_config, "_ARQUIVO", pasta / "github.json"),
+                mock.patch.object(git_config, "_ARQUIVOS_LEGADOS", ()),
+                mock.patch.object(git_config, "_inst", None),
+            ):
+                git_config.ConfiguracaoGitHub().registrar_sessao(
+                    token, "conta-ativa", "Conta Ativa"
+                )
+                configuracao = git_config.config_github()
+                git = GerenciadorGit()
+                janela = SimpleNamespace(
+                    _motor_loader=SimpleNamespace(
+                        motor_ativo=lambda _nome: True
+                    )
+                )
+                host = LegacyMainWindowExecutableHost(janela)
+                resultado_git = ResultadoGit(True, "", "")
+                with (
+                    mock.patch.object(host, "_git_manager", return_value=git),
+                    mock.patch.object(
+                        git_config, "config_github", return_value=configuracao
+                    ),
+                    mock.patch.object(
+                        git, "_executar", return_value=resultado_git
+                    ) as executar,
+                ):
+                    resultado = host.run_git(
+                        [
+                            "ls-remote",
+                            "--tags",
+                            "git@github.com:henriqueliandro2-eng/cod-space.git",
+                            "refs/tags/v0.1.11",
+                        ],
+                        str(pasta),
+                        authenticated=True,
+                    )
+
+                self.assertTrue(resultado.ok)
+                argumentos_git = executar.call_args.args[0]
+                argumentos_texto = " ".join(argumentos_git)
+                self.assertIn("credential.helper=", argumentos_texto)
+                self.assertIn("credential.helper=store", argumentos_texto)
+                self.assertNotIn(token, repr(executar.call_args))
+
+    def test_sync_release_preserva_metadados_manualmente_configurados(self):
+        with tempfile.TemporaryDirectory() as diretorio:
+            raiz = Path(diretorio)
+            arquivo_local = raiz / ".hen" / "executavel" / "executavel.json"
+            arquivo_release = raiz / ".hen" / "release" / "release.json"
+            arquivo_local.parent.mkdir(parents=True)
+            arquivo_release.parent.mkdir(parents=True)
+            arquivo_local.write_text(
+                json.dumps({
+                    "nome": "nome-local",
+                    "versao": "0.1.0",
+                    "ponto_entrada": "src/app.py",
+                    "icone": "assets/app.ico",
+                    "console": True,
+                    "hidden_imports": ["hidden_local"],
+                }),
+                encoding="utf-8",
+            )
+            arquivo_release.write_text(
+                json.dumps({
+                    "nome": "nome-manual",
+                    "versao": "0.1.0",
+                    "release_externo": True,
+                    "repo_externo": "repo-manual",
+                    "ponto_entrada": "old.py",
+                    "icone": "old.ico",
+                    "console": False,
+                }),
+                encoding="utf-8",
+            )
+
+            sincronizado = executavel_config.copiar_config_local_para_release(
+                str(raiz)
+            )
+
+            self.assertEqual(sincronizado["nome"], "nome-manual")
+            self.assertTrue(sincronizado["release_externo"])
+            self.assertEqual(sincronizado["repo_externo"], "repo-manual")
+            self.assertEqual(sincronizado["ponto_entrada"], "src/app.py")
+            self.assertEqual(sincronizado["icone"], "assets/app.ico")
+            self.assertTrue(sincronizado["console"])
+            self.assertEqual(sincronizado["hidden_imports"], ["hidden_local"])
 
     def test_perfis_sao_independentes_e_exclusao_nao_afeta_outra_conta(self):
         with tempfile.TemporaryDirectory() as diretorio:

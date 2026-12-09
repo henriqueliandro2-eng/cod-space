@@ -375,8 +375,15 @@ def garantir_config_release(caminho_projeto: str) -> dict:
 
 
 def copiar_config_local_para_release(caminho_projeto: str) -> dict:
-    """Copia explicitamente metadados e requirements; nunca copia add_data."""
+    """Sincroniza o build local sem apagar metadados já editados no Release."""
     local = ler_config_executavel_se_existir(caminho_projeto)
     release = _config_release_leve(caminho_projeto, local)
+    atual = ler_config_release_se_existir(caminho_projeto)
+    for campo in ("nome", "versao"):
+        valor_atual = str(atual.get(campo) or "").strip()
+        if valor_atual:
+            release[campo] = atual[campo]
+    for campo in ("release_externo", "repo_externo"):
+        release[campo] = atual.get(campo, release.get(campo))
     salvar_config_release(caminho_projeto, release)
     return release

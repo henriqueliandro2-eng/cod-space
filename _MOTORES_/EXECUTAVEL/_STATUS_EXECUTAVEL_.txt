@@ -58,8 +58,8 @@
 - Os botões inferiores de Executável local, Release no GitHub e Atualizar
   aplicam fundo, texto, borda e seleção da paleta ativa no início e em cada
   atualização de tema.
-- Os botões da barra superior do Explorer (Auto-detectar, Salvar, Copiar,
-  Limpar configuração, Criar executável/Enviar release e Parar) recebem estilos
+- Os botões da barra superior do Explorer (Sincronizar projeto, Salvar,
+  Limpar Release, Criar executável/Enviar release e Parar) recebem estilos
   por função a partir dos tokens do tema, sem depender das cores escuras fixas.
 - `tests/test_lifecycle_theme_regressions.py` verifica a paleta clara na barra
   do Explorer; `tests/test_executable_theme.py` verifica os três botões inferiores.

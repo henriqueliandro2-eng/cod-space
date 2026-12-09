@@ -309,7 +309,13 @@ class LegacyMainWindowExecutableHost(MainWindowHostAdapter):
         if isinstance(git, CapabilityUnavailable):
             return git
         try:
-            if authenticated:
+            comando = str(arguments[0]).casefold() if arguments else ""
+            comandos_remotos = {"clone", "fetch", "ls-remote", "pull", "push"}
+            autenticacao_github = authenticated or (
+                comando in comandos_remotos
+                and git._operacao_usa_github(list(arguments), project_path)
+            )
+            if autenticacao_github:
                 from _MOTORES_.GITS.git_config import config_github
 
                 token = config_github().token
