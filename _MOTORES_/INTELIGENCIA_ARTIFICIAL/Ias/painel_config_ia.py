@@ -157,9 +157,12 @@ class PainelConfigIA(QWidget):
 
             for col_offset, (papel_key, _) in enumerate(PAPEIS_DISPONIVEIS):
                 col = 3 + col_offset
-                ordem = papeis.get(papel_key, [])
-                prioridade = (ordem.index(pid) + 1) if pid in ordem else 0
-                btn = self._criar_btn_prioridade(pid, papel_key, prioridade)
+                marcado = pid in papeis.get(papel_key, [])
+                btn = self._criar_btn_prioridade(
+                    pid,
+                    papel_key,
+                    row + 1 if marcado else 0,
+                )
                 self._tabela.setCellWidget(row, col, btn)
 
             from PySide6.QtWidgets import QHBoxLayout as _HL
@@ -176,27 +179,79 @@ class PainelConfigIA(QWidget):
             acao_l.addWidget(btn_ed)
             acao_l.addWidget(btn_rm)
             self._tabela.setCellWidget(row, 3 + len(PAPEIS_DISPONIVEIS), acao_w)
+        self._reordenar_papeis_por_linha()
+        self._recalcular_numeros_papeis()
 
-    def _criar_btn_prioridade(self, pid: str, papel: str, prioridade: int) -> QPushButton:
+    def _criar_btn_prioridade(
+        self,
+        pid: str,
+        papel: str,
+        prioridade: int,
+    ) -> QPushButton:
         texto = f"{prioridade}°" if prioridade > 0 else "—"
         btn   = QPushButton(texto)
         btn.setFixedWidth(38)
         btn.setProperty("pid",   pid)
         btn.setProperty("papel", papel)
+        btn.setProperty("linha", prioridade if prioridade > 0 else 0)
         btn.clicked.connect(lambda: self._ciclar_prioridade(btn))
 
         return btn
 
     def _ciclar_prioridade(self, btn: QPushButton):
-        pid   = btn.property("pid")
+        pid = btn.property("pid")
         papel = btn.property("papel")
+        linha = self._linha_do_botao(btn)
+        if linha is None:
+            return
         lista: list = self._dados_prov.setdefault("papeis", {}).setdefault(papel, [])
         if pid in lista:
             lista.remove(pid)
             btn.setText("—")
+            btn.setProperty("linha", 0)
         else:
             lista.append(pid)
-            btn.setText(f"{lista.index(pid) + 1}°")
+            btn.setText(f"{linha}°")
+            btn.setProperty("linha", linha)
+        self._reordenar_papeis_por_linha()
+        self._recalcular_numeros_papeis()
+
+    def _linha_do_botao(self, btn: QPushButton) -> int | None:
+        for row in range(self._tabela.rowCount()):
+            for col in range(3, 3 + len(PAPEIS_DISPONIVEIS)):
+                if self._tabela.cellWidget(row, col) is btn:
+                    return row + 1
+        return None
+
+    def _reordenar_papeis_por_linha(self) -> None:
+        """Mantém a cadeia de fallback na ordem atual das linhas."""
+        provedores = self._dados_prov.get("provedores", [])
+        posicao = {
+            str(provedor.get("id")): indice
+            for indice, provedor in enumerate(provedores)
+        }
+        papeis = self._dados_prov.setdefault("papeis", {})
+        for papel, _ in PAPEIS_DISPONIVEIS:
+            lista = papeis.setdefault(papel, [])
+            papeis[papel] = sorted(
+                [pid for pid in lista if str(pid) in posicao],
+                key=lambda pid: posicao[str(pid)],
+            )
+
+    def _recalcular_numeros_papeis(self) -> None:
+        """Atualiza todas as células para row_index + 1."""
+        provedores = self._dados_prov.get("provedores", [])
+        papeis = self._dados_prov.get("papeis", {})
+        for row, prov in enumerate(provedores):
+            pid = prov.get("id")
+            for col_offset, (papel, _) in enumerate(PAPEIS_DISPONIVEIS):
+                col = 3 + col_offset
+                btn = self._tabela.cellWidget(row, col)
+                if not isinstance(btn, QPushButton):
+                    continue
+                marcado = pid in papeis.get(papel, [])
+                btn.setText(f"{row + 1}°" if marcado else "—")
+                btn.setProperty("linha", row + 1 if marcado else 0)
 
     def _add_externa(self):
         dlg = _DialogAdicionarIA("externa", self)
@@ -237,6 +292,7 @@ class PainelConfigIA(QWidget):
             lista = self._dados_prov.get("papeis", {}).get(papel, [])
             if pid in lista:
                 lista.remove(pid)
+        self._reordenar_papeis_por_linha()
         self._popular_tabela()
 
     # ── Tab System Prompt ─────────────────────────────────────────────────────
@@ -476,6 +532,8 @@ class PainelConfigIA(QWidget):
         self._config["perguntas_predefinidas"] = perguntas
         salvar_perguntas(perguntas)
 
+        self._reordenar_papeis_por_linha()
+        self._recalcular_numeros_papeis()
         salvar_provedores(self._dados_prov)
 
         from .ias_Config import salvar_config
