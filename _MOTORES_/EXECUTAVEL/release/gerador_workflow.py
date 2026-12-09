@@ -180,7 +180,12 @@ def main() -> None:
         comando += ["--hidden-import", item]
     for item in _modulos_seguros(config.get("collect_submodules", [])):
         comando += ["--collect-submodules", item]
-    for item in _modulos_seguros(config.get("collect_all", [])):
+    for item in _modulos_seguros(
+        [
+            *(config.get("collect_all", []) or []),
+            *(config.get("extra_deps", []) or []),
+        ]
+    ):
         comando += ["--collect-all", item]
 
     versao = str(config.get("versao") or "0.1.0").strip().lstrip("vV")
@@ -251,7 +256,7 @@ def gerar_workflow_release(
 ) -> str:
     raiz = Path(caminho_projeto).resolve()
     from _MOTORES_.EXECUTAVEL.config import (
-        ler_config_release_se_existir,
+        garantir_config_build_release,
         obter_arquivo_config_release,
     )
 
@@ -261,7 +266,7 @@ def gerar_workflow_release(
             "A configuração .hen/release/release.json precisa existir antes "
             "de gerar o workflow."
         )
-    config = ler_config_release_se_existir(str(raiz))
+    config = garantir_config_build_release(str(raiz))
     pasta_release = caminho_config_release.parent
     caminho_ci = pasta_release / "build_ci.py"
     caminho_ci.parent.mkdir(parents=True, exist_ok=True)

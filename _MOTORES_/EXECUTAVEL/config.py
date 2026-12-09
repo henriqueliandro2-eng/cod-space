@@ -45,6 +45,7 @@ _PADRAO_RELEASE = {
     "hidden_imports": [],
     "collect_submodules": [],
     "collect_all": [],
+    "extra_deps": [],
     "add_data": [],
     "release_externo": False,
     "repo_externo": "",
@@ -61,6 +62,14 @@ _CAMPOS_LEVES_RELEASE = (
     "repo_externo",
     "pasta_repo_externo",
     "console",
+)
+
+_CAMPOS_BUILD_RELEASE = (
+    "hidden_imports",
+    "collect_submodules",
+    "collect_all",
+    "extra_deps",
+    "add_data",
 )
 
 _PADRAO_VERSAO = re.compile(r"\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?\Z")
@@ -202,11 +211,15 @@ def salvar_campos_auto_release(
         "collect_all",
     }
     config = ler_config_release_se_existir(caminho_projeto)
-    config.update({
-        chave: valor
-        for chave, valor in campos.items()
-        if chave in permitidos
-    })
+    for chave, valor in campos.items():
+        if chave not in permitidos:
+            continue
+        if chave in _CAMPOS_BUILD_RELEASE:
+            if chave == "collect_all" and not valor:
+                continue
+            config[chave] = _mesclar_listas(config.get(chave), valor)
+        else:
+            config[chave] = valor
 
     detectados = [
         str(item).strip()
@@ -257,8 +270,30 @@ def _requisitos_locais(caminho_projeto: str, config_local: dict) -> list[str]:
     return [str(linha).strip() for linha in linhas if str(linha).strip()]
 
 
+def _lista_config(valor) -> list:
+    if not isinstance(valor, (list, tuple)):
+        return []
+    return copy.deepcopy(list(valor))
+
+
+def _mesclar_listas(*listas) -> list:
+    resultado = []
+    vistos = set()
+    for lista in listas:
+        for item in _lista_config(lista):
+            if isinstance(item, str):
+                item = item.strip()
+                if not item:
+                    continue
+            chave = json.dumps(item, ensure_ascii=False, sort_keys=True)
+            if chave not in vistos:
+                vistos.add(chave)
+                resultado.append(item)
+    return resultado
+
+
 def _config_release_leve(caminho_projeto: str, config_local: dict) -> dict:
-    """Cria a configuração remota a partir de metadados, sem dados pesados locais."""
+    """Cria a configuração remota sem copiar os arquivos referenciados."""
     raiz = Path(caminho_projeto).resolve()
     resultado = {
         chave: copy.deepcopy(config_local[chave])
@@ -267,9 +302,20 @@ def _config_release_leve(caminho_projeto: str, config_local: dict) -> dict:
     }
     resultado.update({
         "requirements": _requisitos_locais(str(raiz), config_local),
-        "hidden_imports": list(config_local.get("hidden_imports", []) or []),
-        "collect_submodules": [],
-        "add_data": [],
+        "hidden_imports": _lista_config(config_local.get("hidden_imports")),
+        "collect_submodules": _lista_config(
+            config_local.get("collect_submodules")
+        ),
+        "collect_all": _mesclar_listas(
+            config_local.get("collect_all"),
+            config_local.get("extra_deps"),
+            config_local.get("requirements_extra"),
+        ),
+        "extra_deps": _mesclar_listas(
+            config_local.get("extra_deps"),
+            config_local.get("requirements_extra"),
+        ),
+        "add_data": _lista_config(config_local.get("add_data")),
         "versao": _versao_inicial(str(raiz)),
         "modo": "release",
     })
@@ -306,11 +352,8 @@ def ler_config_release_se_existir(caminho_projeto: str) -> dict:
         if isinstance(requisitos, list)
         else []
     )
-    dados["add_data"] = (
-        list(dados.get("add_data") or [])
-        if isinstance(dados.get("add_data") or [], list)
-        else []
-    )
+    for campo in _CAMPOS_BUILD_RELEASE:
+        dados[campo] = _lista_config(dados.get(campo))
     dados["pasta_repo_externo"] = obter_pasta_repo_externo(
         str(raiz), str(dados.get("repo_externo") or "")
     )
@@ -364,7 +407,7 @@ def salvar_config_release(caminho_projeto: str, dados: dict) -> str:
 
 
 def garantir_config_release(caminho_projeto: str) -> dict:
-    """Cria release.json na primeira entrada usando somente metadados leves."""
+    """Cria release.json na primeira entrada com as opções locais de build."""
     arquivo = Path(obter_arquivo_config_release(caminho_projeto))
     if arquivo.is_file():
         return ler_config_release_se_existir(caminho_projeto)
@@ -372,6 +415,83 @@ def garantir_config_release(caminho_projeto: str) -> dict:
     release = _config_release_leve(caminho_projeto, local)
     salvar_config_release(caminho_projeto, release)
     return release
+
+
+def garantir_config_build_release(caminho_projeto: str) -> dict:
+    """Completa a configuração PyInstaller do Release antes de publicar."""
+    raiz = Path(caminho_projeto).resolve()
+    atual = ler_config_release_se_existir(str(raiz))
+    original = copy.deepcopy(atual)
+    local = ler_config_executavel_se_existir(str(raiz))
+
+    detectar = any(
+        not atual.get(campo)
+        for campo in ("collect_submodules", "add_data")
+    )
+    detectados = {}
+    if detectar:
+        from _MOTORES_.EXECUTAVEL.exec_local.analise import analisar_projeto
+
+        detectados = analisar_projeto(
+            str(raiz),
+            requirements_extra=(
+                local.get("requirements_extra")
+                or local.get("extra_deps")
+                or []
+            ),
+            modo="release",
+        )
+
+    for campo in _CAMPOS_BUILD_RELEASE:
+        listas = [atual.get(campo), local.get(campo)]
+        if campo == "collect_all":
+            listas.extend((
+                atual.get("extra_deps"),
+                local.get("extra_deps"),
+                local.get("requirements_extra"),
+            ))
+        listas.append(detectados.get(campo))
+        atual[campo] = _mesclar_listas(*listas)
+    atual["extra_deps"] = _mesclar_listas(
+        atual.get("extra_deps"),
+        local.get("extra_deps"),
+        local.get("requirements_extra"),
+    )
+
+    arquivo_perfis = raiz / "_NUCLEO_" / "perfis_motores.json"
+    loader_motores = raiz / "_NUCLEO_" / "APP" / "motor_loader.py"
+    if loader_motores.is_file() and not arquivo_perfis.is_file():
+        raise FileNotFoundError(
+            "O projeto contém motor_loader.py, mas está sem "
+            "_NUCLEO_/perfis_motores.json."
+        )
+    if arquivo_perfis.is_file():
+        origem_esperada = arquivo_perfis.resolve()
+        item_perfis = None
+        for item in atual["add_data"]:
+            if not isinstance(item, dict) or not item.get("origem"):
+                continue
+            origem = Path(str(item["origem"]))
+            if not origem.is_absolute():
+                origem = raiz / origem
+            try:
+                corresponde = origem.resolve() == origem_esperada
+            except OSError:
+                corresponde = False
+            if corresponde:
+                item_perfis = item
+                break
+        if item_perfis is None:
+            atual["add_data"].append({
+                "origem": "_NUCLEO_/perfis_motores.json",
+                "destino": "_NUCLEO_",
+            })
+        else:
+            item_perfis["destino"] = "_NUCLEO_"
+
+    if atual != original:
+        salvar_config_release(str(raiz), atual)
+    return atual
 
 
 def copiar_config_local_para_release(caminho_projeto: str) -> dict:
@@ -385,5 +505,10 @@ def copiar_config_local_para_release(caminho_projeto: str) -> dict:
             release[campo] = atual[campo]
     for campo in ("release_externo", "repo_externo"):
         release[campo] = atual.get(campo, release.get(campo))
+    for campo in _CAMPOS_BUILD_RELEASE:
+        release[campo] = _mesclar_listas(
+            atual.get(campo),
+            release.get(campo),
+        )
     salvar_config_release(caminho_projeto, release)
-    return release
+    return garantir_config_build_release(caminho_projeto)

@@ -1129,7 +1129,12 @@ class ExecutavelExplorer(QWidget):
         # salva apenas os campos auto-gerados que NÃO são editáveis no formulário
         self._config_auto = {
             k: dados.get(k, [])
-            for k in ("dependencias", "add_data", "collect_all")
+            for k in (
+                "dependencias",
+                "add_data",
+                "collect_all",
+                "extra_deps",
+            )
         }
 
         # ── Build ──────────────────────────────────────────────────────

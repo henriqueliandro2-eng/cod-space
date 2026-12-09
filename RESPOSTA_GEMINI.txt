@@ -1,49 +1,24 @@
-## Correção da autenticação no Git for Windows
+## Correções no Git e no Release do Executável
 
-- Substituí o credential helper temporário em `_MOTORES_/GITS/git_gerente.py`
-  por autenticação HTTP Basic via `GIT_CONFIG_*` no ambiente do subprocesso.
-  O cabeçalho codifica `x-access-token:<token>` em Base64. O token e o cabeçalho
-  nunca entram no `argv`, arquivo `.git/config` ou logs; resultados também
-  mascaram o token e sua codificação.
-- O ambiente define `GIT_TERMINAL_PROMPT=0`, `GCM_INTERACTIVE=never`, limpa
-  `credential.helper` herdado e define
-  `http.https://github.com/.extraheader`. Se `GIT_CONFIG_COUNT` já existe,
-  as novas chaves são adicionadas após os índices existentes.
-- Os mapeamentos `insteadOf` para remotos GitHub SSH permanecem como opções Git
-  sem credenciais, permitindo que o cabeçalho HTTP seja usado sem alterar o
-  remoto salvo. Nenhum script/arquivo de helper temporário é criado.
-- `git_autentica.py` implementa apenas Device Flow/OAuth e não monta ambiente
-  nem executa comandos Git; por isso, o ajuste de execução pertence ao
-  `git_gerente.py`.
-- Testes anteriores validaram o ambiente entregue ao subprocesso, ausência do
-  token em argv/saída, `GIT_CONFIG_COUNT` preexistente e o cwd dos repositórios.
-
-## Validação de envio Git: ignorados como aviso, limite como bloqueio
-
-- Separei as regras no preflight `_validar_ignorados_pendentes`: arquivos
-  listados no `.gitignore` ou Ignore Global abaixo do limite retornam sucesso
-  com aviso e caminhos. O envio geral, `Enviar até esta versão` e push forçado
-  deixam de ser bloqueados apenas por regras de ignore.
-- O bloqueio rígido considera arquivos individuais com tamanho
-  `>= 100 MiB` (104.857.600 bytes). A mensagem identifica cada caminho e o
-  tamanho exato em bytes. Pastas com tamanho agregado não são tratadas como
-  arquivo individual. A detecção de tamanho usa `>=` para ser consistente com
-  o limite solicitado.
-- O card do painel Git diferencia aviso de ignore de bloqueio por arquivo
-  grande; lista os caminhos, exibe o tamanho individual exato no bloqueio e
-  mantém "Limpar histórico preso e destravar envio" disponível como ação
-  opcional. O botão de envio geral fica habilitado com ignorados abaixo do
-  limite e desabilitado quando há arquivo individual no limite ou acima.
-- O envio seletivo apresenta ignorados como aviso e bloqueia antes de iniciar
-  a operação quando a versão selecionada já informa arquivo individual no
-  limite ou acima. Os commits anteriores necessários também passam pelo
-  preflight do gerenciador.
-- Atualizei `_MOTORES_/GITS/_DOC_GIT.txt` e `_STATUS_GIT_.txt`.
-- Testes adicionados: ignore abaixo do limite passa e informa aviso sem
-  mencionar 100 MB; arquivo exatamente no limite bloqueia e informa nome e
-  bytes exatos.
-- Validação executada: `python3 -m compileall -q .` passou; `python3 -m
-  unittest tests.test_github_account_refactor` passou (19 testes, 1 ignorado).
-  `python3 -m unittest` executou 36 testes, mas a descoberta completa falhou
-  em 16 imports por dependências ausentes no ambiente (`PySide6`, `qtawesome`
-  e `langchain_core`), não por falha nos testes focados.
+- Painel Git: arquivos listados no `.gitignore` ou Ignore Global abaixo de
+  100 MiB continuam sendo avisados e listados, mas não bloqueiam `Enviar tudo`
+  nem `Enviar até esta versão`. O bloqueio rígido considera apenas arquivos
+  individuais com tamanho `>= 100 MiB` e informa caminho e tamanho exato.
+  `Limpar histórico preso e destravar envio` permanece como opção.
+- Release: `copiar_config_local_para_release` preserva/copia
+  `hidden_imports`, `collect_submodules`, `collect_all`, `extra_deps` e
+  `add_data` do `executavel.json` local. A sincronização também conserva essas
+  listas ao executar a autodetecção.
+- Antes da geração do workflow e da publicação, a configuração do Release
+  completa listas vazias com a autodetecção e os dados locais. Quando
+  `_NUCLEO_/APP/motor_loader.py` existe, valida a presença de
+  `_NUCLEO_/perfis_motores.json` e garante sua inclusão em `add_data` com
+  destino `_NUCLEO_`, evitando `FileNotFoundError` no executável empacotado.
+  O workflow inclui `extra_deps` no `--collect-all` do PyInstaller.
+- Testes cobrem o aviso não-bloqueante por arquivos ignorados, o bloqueio no
+  limite de 100 MiB, a sincronização das listas e a inclusão do JSON essencial
+  no workflow gerado.
+- Documentação atualizada em `_MOTORES_/EXECUTAVEL/_DOC_EXECUTAVEL_.txt`.
+- Validação: `python3 -m compileall -q .` passou. Os testes solicitados,
+  `python3 -m unittest tests/test_import_smoke.py
+  tests/test_github_account_refactor.py`, passaram: 21 testes, 1 ignorado.

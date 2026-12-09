@@ -312,6 +312,9 @@ class ProcessoReleaseThread(_ThreadSegura):
         try:
             if self._host is None:
                 raise RuntimeError("O host do motor EXECUTAVEL não foi configurado.")
+            from _MOTORES_.EXECUTAVEL.config import garantir_config_build_release
+
+            garantir_config_build_release(self._raiz)
             sessao = self._host.github_session_available()
             if isinstance(sessao, CapabilityUnavailable):
                 raise RuntimeError(sessao.message)

@@ -327,6 +327,9 @@ class TestContaGitHubCentral(unittest.TestCase):
             raiz = Path(diretorio)
             arquivo_local = raiz / ".hen" / "executavel" / "executavel.json"
             arquivo_release = raiz / ".hen" / "release" / "release.json"
+            arquivo_perfis = raiz / "_NUCLEO_" / "perfis_motores.json"
+            arquivo_perfis.parent.mkdir(parents=True)
+            arquivo_perfis.write_text("{}", encoding="utf-8")
             arquivo_local.parent.mkdir(parents=True)
             arquivo_release.parent.mkdir(parents=True)
             arquivo_local.write_text(
@@ -337,6 +340,12 @@ class TestContaGitHubCentral(unittest.TestCase):
                     "icone": "assets/app.ico",
                     "console": True,
                     "hidden_imports": ["hidden_local"],
+                    "collect_submodules": ["local_package"],
+                    "collect_all": ["local_collect"],
+                    "requirements_extra": ["local_extra"],
+                    "add_data": [
+                        {"origem": "assets/extra.json", "destino": "assets"}
+                    ],
                 }),
                 encoding="utf-8",
             )
@@ -364,6 +373,102 @@ class TestContaGitHubCentral(unittest.TestCase):
             self.assertEqual(sincronizado["icone"], "assets/app.ico")
             self.assertTrue(sincronizado["console"])
             self.assertEqual(sincronizado["hidden_imports"], ["hidden_local"])
+            self.assertEqual(
+                sincronizado["collect_submodules"], ["local_package"]
+            )
+            self.assertEqual(
+                sincronizado["collect_all"], ["local_collect", "local_extra"]
+            )
+            self.assertEqual(sincronizado["extra_deps"], ["local_extra"])
+            self.assertIn(
+                {"origem": "assets/extra.json", "destino": "assets"},
+                sincronizado["add_data"],
+            )
+            self.assertIn(
+                {
+                    "origem": "_NUCLEO_/perfis_motores.json",
+                    "destino": "_NUCLEO_",
+                },
+                sincronizado["add_data"],
+            )
+
+    def test_workflow_completa_dados_pyinstaller_e_perfis_motores(self):
+        with tempfile.TemporaryDirectory() as diretorio:
+            raiz = Path(diretorio)
+            (raiz / "VERSION").write_text("0.1.0\n", encoding="utf-8")
+            (raiz / "main.py").write_text("print('ok')\n", encoding="utf-8")
+            (raiz / "_NUCLEO_" / "APP").mkdir(parents=True)
+            (raiz / "_NUCLEO_" / "__init__.py").write_text(
+                "", encoding="utf-8"
+            )
+            (raiz / "_NUCLEO_" / "APP" / "motor_loader.py").write_text(
+                "", encoding="utf-8"
+            )
+            (raiz / "_NUCLEO_" / "perfis_motores.json").write_text(
+                "{}", encoding="utf-8"
+            )
+            (raiz / "assets").mkdir()
+            (raiz / "assets" / "app.json").write_text(
+                "{}", encoding="utf-8"
+            )
+            pasta_local = raiz / ".hen" / "executavel"
+            pasta_release = raiz / ".hen" / "release"
+            pasta_local.mkdir(parents=True)
+            pasta_release.mkdir(parents=True)
+            (pasta_local / "executavel.json").write_text(
+                json.dumps({
+                    "collect_submodules": ["local_package"],
+                    "hidden_imports": ["local_hidden"],
+                    "collect_all": ["local_collect"],
+                    "requirements_extra": ["local_extra"],
+                    "add_data": [{
+                        "origem": "assets/app.json",
+                        "destino": "assets",
+                    }],
+                }),
+                encoding="utf-8",
+            )
+            (pasta_release / "release.json").write_text(
+                json.dumps({
+                    "nome": "App",
+                    "ponto_entrada": "main.py",
+                    "requirements": [],
+                    "collect_submodules": [],
+                    "hidden_imports": [],
+                    "collect_all": [],
+                    "add_data": [],
+                }),
+                encoding="utf-8",
+            )
+
+            from _MOTORES_.EXECUTAVEL.release.gerador_workflow import (
+                gerar_workflow_release,
+            )
+
+            gerar_workflow_release(str(raiz))
+            release = json.loads(
+                (pasta_release / "release.json").read_text(encoding="utf-8")
+            )
+            self.assertIn("local_package", release["collect_submodules"])
+            self.assertIn("local_hidden", release["hidden_imports"])
+            self.assertIn("local_collect", release["collect_all"])
+            self.assertIn("local_extra", release["collect_all"])
+            self.assertIn(
+                {
+                    "origem": "_NUCLEO_/perfis_motores.json",
+                    "destino": "_NUCLEO_",
+                },
+                release["add_data"],
+            )
+            self.assertIn(
+                {"origem": "assets/app.json", "destino": "assets"},
+                release["add_data"],
+            )
+            build_ci = (pasta_release / "build_ci.py").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn('config.get("add_data", [])', build_ci)
+            self.assertIn('config.get("extra_deps", [])', build_ci)
 
     def test_perfis_sao_independentes_e_exclusao_nao_afeta_outra_conta(self):
         with tempfile.TemporaryDirectory() as diretorio:

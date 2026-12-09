@@ -76,12 +76,15 @@ compartilhadas pela rotina de build; elas continuam sendo responsabilidade da
    `--onefile` e publica esse arquivo diretamente como release no GitHub.
    A opção onefile/onedir continua controlando apenas o build local.
 
-Na primeira entrada no modo Release, a IDE cria `release.json` com metadados
-leves do Local (nome, versão, arquivo inicial, ícone, imports ocultos e
-requirements), sem copiar `add_data` ou pastas pesadas. **Sincronizar projeto**
-atualiza as configurações de build e executa a detecção de dependências e
-arquivos; pede confirmação antes de substituir ajustes de build diferentes e
-preserva nome, versão e repositório externo já configurados. **Limpar Release**
+Na primeira entrada no modo Release, a IDE cria `release.json` com os metadados
+e as listas técnicas do Local (imports ocultos, submódulos, collect-all e
+`add_data`); as listas registram arquivos a empacotar, sem copiá-los para a
+pasta Release. **Sincronizar projeto** atualiza essas configurações e executa
+a detecção de dependências e arquivos; pede confirmação antes de substituir
+ajustes de build diferentes e preserva nome, versão e repositório externo já
+configurados. Antes de gerar o workflow e publicar, a IDE completa listas
+vazias via autodetecção e garante `_NUCLEO_/perfis_motores.json` em `add_data`
+quando o projeto usa `motor_loader.py`. **Limpar Release**
 pede confirmação e remove toda a pasta `.hen/release/` e o workflow
 correspondente, sem alterar a conta GitHub nem o token.
 
