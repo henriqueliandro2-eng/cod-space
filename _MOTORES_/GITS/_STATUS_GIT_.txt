@@ -115,8 +115,9 @@ hen IDE — Módulo _MOTORES_/Git
   - A lista inicial do Ignore Global é somente `dist/`, `build/`,
     `__pycache__/`, `.hein/`, `.hen/executavel/` e `.hen/release/`.
   - O limite rígido para arquivos grandes é 100 MiB (104.857.600 bytes).
-    O painel Enviar mostra caminhos bloqueados e a ação direta "Limpar histórico
-    preso e destravar envio".
+    Arquivos ignorados abaixo desse tamanho são avisados, mas não bloqueiam o
+    push. O painel Enviar lista os caminhos e mantém "Limpar histórico preso e
+    destravar envio" como ação opcional.
   - A limpeza exige confirmação, mantém os arquivos no disco e nunca altera
     o GitHub. Usa a base remota local se existir; sem commit remoto, reconstrói
     um commit inicial limpo por índice temporário.

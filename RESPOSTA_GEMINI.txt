@@ -15,7 +15,35 @@
 - `git_autentica.py` implementa apenas Device Flow/OAuth e não monta ambiente
   nem executa comandos Git; por isso, o ajuste de execução pertence ao
   `git_gerente.py`.
-- Atualizei testes para inspecionar o `env` efetivamente entregue a
-  `subprocess.run`, verificar ausência do token no argv/saída, cobrir
-  `GIT_CONFIG_COUNT` preexistente e confirmar o `cwd` em ambos os repositórios.
-  Mantive ainda o teste do host lazy com o `GerenciadorGit` real.
+- Testes anteriores validaram o ambiente entregue ao subprocesso, ausência do
+  token em argv/saída, `GIT_CONFIG_COUNT` preexistente e o cwd dos repositórios.
+
+## Validação de envio Git: ignorados como aviso, limite como bloqueio
+
+- Separei as regras no preflight `_validar_ignorados_pendentes`: arquivos
+  listados no `.gitignore` ou Ignore Global abaixo do limite retornam sucesso
+  com aviso e caminhos. O envio geral, `Enviar até esta versão` e push forçado
+  deixam de ser bloqueados apenas por regras de ignore.
+- O bloqueio rígido considera arquivos individuais com tamanho
+  `>= 100 MiB` (104.857.600 bytes). A mensagem identifica cada caminho e o
+  tamanho exato em bytes. Pastas com tamanho agregado não são tratadas como
+  arquivo individual. A detecção de tamanho usa `>=` para ser consistente com
+  o limite solicitado.
+- O card do painel Git diferencia aviso de ignore de bloqueio por arquivo
+  grande; lista os caminhos, exibe o tamanho individual exato no bloqueio e
+  mantém "Limpar histórico preso e destravar envio" disponível como ação
+  opcional. O botão de envio geral fica habilitado com ignorados abaixo do
+  limite e desabilitado quando há arquivo individual no limite ou acima.
+- O envio seletivo apresenta ignorados como aviso e bloqueia antes de iniciar
+  a operação quando a versão selecionada já informa arquivo individual no
+  limite ou acima. Os commits anteriores necessários também passam pelo
+  preflight do gerenciador.
+- Atualizei `_MOTORES_/GITS/_DOC_GIT.txt` e `_STATUS_GIT_.txt`.
+- Testes adicionados: ignore abaixo do limite passa e informa aviso sem
+  mencionar 100 MB; arquivo exatamente no limite bloqueia e informa nome e
+  bytes exatos.
+- Validação executada: `python3 -m compileall -q .` passou; `python3 -m
+  unittest tests.test_github_account_refactor` passou (19 testes, 1 ignorado).
+  `python3 -m unittest` executou 36 testes, mas a descoberta completa falhou
+  em 16 imports por dependências ausentes no ambiente (`PySide6`, `qtawesome`
+  e `langchain_core`), não por falha nos testes focados.

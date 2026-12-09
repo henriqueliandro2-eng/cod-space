@@ -26,6 +26,7 @@ from _MOTORES_.GITS.git_autentica import GerenciadorAuth
 from _NUCLEO_.APP.executable_host_adapter import LegacyMainWindowExecutableHost
 from _MOTORES_.EXECUTAVEL import config as executavel_config
 from _NUCLEO_.contratos import CapabilityUnavailable
+from CONFIGURA_ import LIMITE_ARQUIVO_GIT_GRANDE_BYTES
 
 
 class TestImportGitHubProjetoCompatibility(unittest.TestCase):
@@ -688,6 +689,71 @@ class TestAutenticacaoGitPorAmbiente(unittest.TestCase):
             ambiente["GIT_CONFIG_VALUE_2"],
             f"AUTHORIZATION: basic {b64}",
         )
+
+    def test_preflight_permite_ignore_abaixo_do_limite_com_aviso(self):
+        gerente = GerenciadorGit()
+        analise = {
+            "ok": True,
+            "commits": [{
+                "hash_completo": "abc123",
+                "arquivos_ignorados": ["segredo-local.txt"],
+                "arquivos_bloqueados": [{
+                    "caminho": "segredo-local.txt",
+                    "tamanho_bytes": LIMITE_ARQUIVO_GIT_GRANDE_BYTES - 1,
+                    "motivos": ["Ignore Global"],
+                }],
+                "arquivos_pesados": [],
+            }],
+        }
+        with mock.patch.object(
+            gerente, "commits_pendentes", return_value=analise
+        ):
+            resultado = gerente._validar_ignorados_pendentes(
+                ".", "ignore-global"
+            )
+
+        self.assertTrue(resultado.ok)
+        self.assertTrue(
+            resultado.saida.startswith(
+                "Aviso: os commits pendentes contêm arquivos listados no "
+                ".gitignore / Ignore Global"
+            )
+        )
+        self.assertIn("segredo-local.txt", resultado.saida)
+        self.assertNotIn("100 MB", resultado.saida)
+
+    def test_preflight_bloqueia_arquivo_individual_no_limite_com_tamanho(self):
+        gerente = GerenciadorGit()
+        analise = {
+            "ok": True,
+            "commits": [{
+                "hash_completo": "abc123",
+                "arquivos_ignorados": [],
+                "arquivos_bloqueados": [{
+                    "caminho": "artefatos/pacote.bin",
+                    "tamanho_bytes": LIMITE_ARQUIVO_GIT_GRANDE_BYTES,
+                    "motivos": ["> 100 MB"],
+                }],
+                "arquivos_pesados": [{
+                    "caminho": "artefatos/pacote.bin",
+                    "tamanho_bytes": LIMITE_ARQUIVO_GIT_GRANDE_BYTES,
+                }],
+            }],
+        }
+        with mock.patch.object(
+            gerente, "commits_pendentes", return_value=analise
+        ):
+            resultado = gerente._validar_ignorados_pendentes(
+                ".", "ignore-global"
+            )
+
+        self.assertFalse(resultado.ok)
+        self.assertIn("artefatos/pacote.bin", resultado.erro)
+        self.assertIn(
+            f"{LIMITE_ARQUIVO_GIT_GRANDE_BYTES:,} bytes",
+            resultado.erro,
+        )
+        self.assertNotIn("ignorados ou acima", resultado.erro)
 
     def test_push_seletivo_encaminha_push_ao_executor_autenticado(self):
         gerente = GerenciadorGit()

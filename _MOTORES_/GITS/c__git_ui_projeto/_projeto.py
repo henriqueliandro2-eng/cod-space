@@ -42,7 +42,12 @@ from COMPARTILHADO_.UTILITARIOS.tema_widgets import (
 )
 from COMPARTILHADO_.processos.processo_sem_console import opcoes_processo_sem_console
 from CONFIGURA_.gerenciador_tema import tema_global
-from CONFIGURA_ import VERDE, COR_INFO, COR_GIT_TEXTO_NEUTRO
+from CONFIGURA_ import (
+    COR_GIT_TEXTO_NEUTRO,
+    COR_INFO,
+    LIMITE_ARQUIVO_GIT_GRANDE_BYTES,
+    VERDE,
+)
 from _NUCLEO_.contratos import CapabilityUnavailable, GitHost
 from COMPARTILHADO_.projeto_arquivos import (
     ler_metadados_projeto,
@@ -1394,26 +1399,58 @@ class GitUIProjeto(QWidget):
     def _bloqueios_dos_commits(commits: list[dict]) -> list[dict]:
         encontrados = {}
         for commit in commits:
-            for item in (
-                *commit.get("arquivos_bloqueados", []),
-                *commit.get("arquivos_pesados", []),
-                *commit.get("pastas_pesadas", []),
-            ):
+            for item in commit.get("arquivos_bloqueados", []):
                 caminho = str(item.get("caminho", "")).strip()
                 if not caminho:
                     continue
                 atual = encontrados.setdefault(
-                    caminho,
-                    {"caminho": caminho, "motivos": [], "tamanho_bytes": 0},
+                    caminho, {
+                        "caminho": caminho,
+                        "motivos": [],
+                        "tamanho_bytes": 0,
+                        "eh_pasta": False,
+                    }
                 )
                 for motivo in item.get("motivos", []):
                     if motivo not in atual["motivos"]:
                         atual["motivos"].append(motivo)
-                if item in commit.get("arquivos_pesados", []) or item in commit.get(
-                    "pastas_pesadas", []
-                ):
-                    if "acima de 100 MB" not in atual["motivos"]:
-                        atual["motivos"].append("acima de 100 MB")
+                atual["tamanho_bytes"] = max(
+                    atual["tamanho_bytes"],
+                    int(item.get("tamanho_bytes", 0) or 0),
+                )
+            for item in commit.get("arquivos_pesados", []):
+                caminho = str(item.get("caminho", "")).strip()
+                if not caminho:
+                    continue
+                atual = encontrados.setdefault(
+                    caminho, {
+                        "caminho": caminho,
+                        "motivos": [],
+                        "tamanho_bytes": 0,
+                        "eh_pasta": False,
+                    }
+                )
+                if "acima de 100 MB" not in atual["motivos"]:
+                    atual["motivos"].append("acima de 100 MB")
+                atual["tamanho_bytes"] = max(
+                    atual["tamanho_bytes"],
+                    int(item.get("tamanho_bytes", 0) or 0),
+                )
+            for item in commit.get("pastas_pesadas", []):
+                caminho = str(item.get("caminho", "")).strip()
+                if not caminho:
+                    continue
+                atual = encontrados.setdefault(
+                    caminho, {
+                        "caminho": caminho,
+                        "motivos": [],
+                        "tamanho_bytes": 0,
+                        "eh_pasta": True,
+                    }
+                )
+                atual["eh_pasta"] = True
+                if "tamanho total da pasta" not in atual["motivos"]:
+                    atual["motivos"].append("tamanho total da pasta")
                 atual["tamanho_bytes"] = max(
                     atual["tamanho_bytes"],
                     int(item.get("tamanho_bytes", 0) or 0),
@@ -1423,8 +1460,12 @@ class GitUIProjeto(QWidget):
                 if not caminho:
                     continue
                 atual = encontrados.setdefault(
-                    caminho,
-                    {"caminho": caminho, "motivos": [], "tamanho_bytes": 0},
+                    caminho, {
+                        "caminho": caminho,
+                        "motivos": [],
+                        "tamanho_bytes": 0,
+                        "eh_pasta": False,
+                    }
                 )
                 if "Ignore Global" not in atual["motivos"]:
                     atual["motivos"].append("Ignore Global")
@@ -1492,8 +1533,10 @@ class GitUIProjeto(QWidget):
             total = int(resultado.get("tamanho_total_bytes", 0) or 0)
             bloqueios = self._bloqueios_dos_commits(commits)
             pesados = any(
-                commit.get("arquivos_pesados")
-                for commit in commits
+                not item.get("eh_pasta")
+                and int(item.get("tamanho_bytes", 0) or 0)
+                >= LIMITE_ARQUIVO_GIT_GRANDE_BYTES
+                for item in bloqueios
             )
             self._painel_commits_pendentes.definir_commits(
                 commits,
@@ -1510,7 +1553,7 @@ class GitUIProjeto(QWidget):
             )
             self._btn_enviar.setEnabled(
                 bool(commits)
-                and not bloqueios
+                and not pesados
                 and bool(config_github().token)
                 and self._verificar_remoto()
             )
@@ -1681,24 +1724,49 @@ class GitUIProjeto(QWidget):
         ):
             return
 
+        arquivos_grandes = [
+            item
+            for item in commit.get("arquivos_pesados", [])
+            if int(item.get("tamanho_bytes", 0) or 0)
+            >= LIMITE_ARQUIVO_GIT_GRANDE_BYTES
+        ]
+        if arquivos_grandes:
+            nomes = ", ".join(
+                f"{item.get('caminho', '')} "
+                f"({int(item.get('tamanho_bytes', 0) or 0):,} bytes)"
+                for item in arquivos_grandes
+            )
+            self._terminal.erro(
+                "Envio bloqueado: arquivo(s) individual(is) atingem o limite "
+                "de 100 MiB: "
+                + nomes
+            )
+            return
+        commits_selecionados = []
+        for item_commit in (
+            self._commits_pendentes_cache or {}
+        ).get("commits", []):
+            commits_selecionados.append(item_commit)
+            if item_commit.get("hash_completo") == hash_commit:
+                break
+        arquivos_ignorados = sorted({
+            str(caminho).strip()
+            for item_commit in commits_selecionados
+            for caminho in item_commit.get("arquivos_ignorados", [])
+            if str(caminho).strip()
+        })
+        if arquivos_ignorados:
+            nomes = ", ".join(arquivos_ignorados[:8])
+            self._terminal.aviso(
+                "Aviso: os commits pendentes contêm arquivos listados no "
+                f".gitignore / Ignore Global: {nomes}"
+            )
+
         caminho = self._caminho
         evento = self._iniciar_cancelamento_git()
         if evento is None:
             return
         self._bloquear_botoes(True)
-        if commit.get("arquivos_pesados"):
-            nomes = ", ".join(
-                item.get("caminho", "")
-                for item in commit["arquivos_pesados"][:5]
-            )
-            self._terminal.aviso(
-                f"Esta versão contém arquivo(s) acima de 100 MB: {nomes}"
-            )
-        if commit.get("arquivos_ignorados"):
-            nomes = ", ".join(commit["arquivos_ignorados"][:5])
-            self._terminal.erro(
-                f"Envio bloqueado por arquivos do Ignore Global: {nomes}"
-            )
         self._terminal.info(f"Enviando versões até {hash_commit[:7]}...")
 
         def _enviar():
@@ -3893,17 +3961,19 @@ class GitUIProjeto(QWidget):
             ]
         if arquivos_pesados:
             nomes = ", ".join(
-                item.get("caminho", "")
+                f"{item.get('caminho', '')} "
+                f"({int(item.get('tamanho_bytes', 0) or 0):,} bytes)"
                 for item in arquivos_pesados[:5]
             )
             self._terminal.aviso(
-                f"Enviando versão(ões) com arquivo(s) acima de 100 MB: {nomes}"
+                f"Arquivo(s) individual(is) no limite GitHub: {nomes}"
             )
         arquivos_ignorados = cache.get("arquivos_ignorados", [])
         if arquivos_ignorados:
             nomes = ", ".join(arquivos_ignorados[:5])
-            self._terminal.erro(
-                f"Os commits pendentes incluem arquivos bloqueados pelo Ignore Global: {nomes}"
+            self._terminal.aviso(
+                "Aviso: os commits pendentes contêm arquivos listados no "
+                f".gitignore / Ignore Global: {nomes}"
             )
 
         caminho = self._caminho

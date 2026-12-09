@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 
 from ..git_callback_safety import formatar_tamanho as _formatar_tamanho
 from ..git_ui_utils import _botao
+from CONFIGURA_ import LIMITE_ARQUIVO_GIT_GRANDE_BYTES
 from CONFIGURA_.gerenciador_tema import tema_global
 from COMPARTILHADO_.UTILITARIOS.tema_widgets import aplicar_tema_widget_tree
 
@@ -221,21 +222,70 @@ class PainelCommitsPendentes(QWidget):
         self._limpar_linhas()
         bloqueados = arquivos_bloqueados or []
         if bloqueados:
-            detalhes = "\n".join(
-                f"• {item.get('caminho', '')}"
-                + (
-                    f" — {', '.join(item.get('motivos', []))}"
-                    if item.get("motivos") else ""
+            grandes = [
+                item for item in bloqueados
+                if not item.get("eh_pasta")
+                and int(item.get("tamanho_bytes", 0) or 0)
+                >= LIMITE_ARQUIVO_GIT_GRANDE_BYTES
+            ]
+            ignorados = [
+                item for item in bloqueados
+                if any(
+                    motivo in {".gitignore", "Ignore Global"}
+                    for motivo in item.get("motivos", [])
                 )
-                for item in bloqueados[:8]
-            )
-            excedente = len(bloqueados) - 8
-            if excedente > 0:
-                detalhes += f"\n• e mais {excedente} caminho(s)"
-            self._texto_bloqueio.setText(
-                "O envio está bloqueado por arquivos ignorados ou acima de 100 MB."
-                f"\n{detalhes}"
-            )
+            ]
+            secoes = []
+            if grandes:
+                detalhes_grandes = "\n".join(
+                    f"• {item.get('caminho', '')} — "
+                    f"{int(item.get('tamanho_bytes', 0) or 0):,} bytes"
+                    for item in grandes[:8]
+                )
+                secoes.append(
+                    "Envio bloqueado: arquivo(s) individual(is) com pelo "
+                    "menos 100 MiB:\n" + detalhes_grandes
+                )
+            if ignorados and not grandes:
+                detalhes_ignorados = "\n".join(
+                    f"• {item.get('caminho', '')}"
+                    for item in ignorados[:8]
+                )
+                secoes.append(
+                    "Aviso: os commits pendentes contêm arquivos listados "
+                    "no .gitignore / Ignore Global\n" + detalhes_ignorados
+                )
+            elif ignorados:
+                detalhes_ignorados = "\n".join(
+                    f"• {item.get('caminho', '')}"
+                    for item in ignorados[:8]
+                )
+                secoes.append(
+                    "Arquivos listados no .gitignore / Ignore Global:\n"
+                    + detalhes_ignorados
+                )
+            if not secoes:
+                detalhes = "\n".join(
+                    f"• {item.get('caminho', '')} — "
+                    f"{', '.join(item.get('motivos', []))}"
+                    for item in bloqueados[:8]
+                )
+                secoes.append(
+                    "Aviso: há pastas com tamanho total acima do limite; "
+                    "isso não bloqueia o envio:\n"
+                    + detalhes
+                )
+            self._texto_bloqueio.setText("\n\n".join(secoes))
+            if grandes:
+                self._texto_bloqueio.setStyleSheet(
+                    "font-size:10px; font-weight:bold; color:#e06c75;"
+                    " background:transparent; border:none;"
+                )
+            else:
+                self._texto_bloqueio.setStyleSheet(
+                    "font-size:10px; font-weight:bold; color:#f0c27b;"
+                    " background:transparent; border:none;"
+                )
             self._alerta_bloqueio.show()
         else:
             self._alerta_bloqueio.hide()
@@ -309,39 +359,32 @@ class PainelCommitsPendentes(QWidget):
 
         arquivos = commit.get("arquivos_pesados", [])
         if arquivos:
+            aviso = QLabel("Arquivo(s) no limite GitHub: " + ", ".join(
+                f"{item['caminho']} ({int(item.get('tamanho_bytes', 0)):,} bytes)"
+                for item in arquivos[:3]
+            ))
+            aviso.setWordWrap(True)
+            aviso.setStyleSheet("font-size:9px; color:#e06c75;")
+            layout.addWidget(aviso)
+
+        ignorados = list(commit.get("arquivos_ignorados", []))
+        ignorados.extend(
+            item.get("caminho", "")
+            for item in commit.get("arquivos_bloqueados", [])
+            if any(
+                motivo in {".gitignore", "Ignore Global"}
+                for motivo in item.get("motivos", [])
+            )
+        )
+        ignorados = list(dict.fromkeys(caminho for caminho in ignorados if caminho))
+        if ignorados:
             aviso = QLabel(
-                "Arquivo(s) > 100 MB: "
-                + ", ".join(item["caminho"] for item in arquivos[:3])
+                "Aviso: listado no .gitignore / Ignore Global: "
+                + ", ".join(ignorados[:3])
             )
             aviso.setWordWrap(True)
             aviso.setStyleSheet("font-size:9px; color:#e5c07b;")
             layout.addWidget(aviso)
-
-        arquivos_bloqueados = [
-            *commit.get("arquivos_bloqueados", []),
-            *commit.get("pastas_pesadas", []),
-        ]
-        if arquivos_bloqueados:
-            aviso = QLabel(
-                "Bloqueado: "
-                + " · ".join(
-                    f"{item.get('caminho', '')} "
-                    f"({', '.join(item.get('motivos', [])) or '> 100 MB'})"
-                    for item in arquivos_bloqueados[:3]
-                )
-            )
-            aviso.setWordWrap(True)
-            aviso.setStyleSheet("font-size:9px; color:#e06c75;")
-            layout.addWidget(aviso)
-        else:
-            bloqueados = commit.get("arquivos_ignorados", [])
-            if bloqueados:
-                aviso = QLabel(
-                    "Bloqueado por regras de ignore: " + ", ".join(bloqueados[:3])
-                )
-                aviso.setWordWrap(True)
-                aviso.setStyleSheet("font-size:9px; color:#e06c75;")
-                layout.addWidget(aviso)
 
         enviar = _botao("Enviar até esta versão")
         enviar.setFixedHeight(24)

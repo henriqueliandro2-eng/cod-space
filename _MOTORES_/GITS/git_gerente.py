@@ -61,7 +61,7 @@ def _pastas_acima_do_limite(arquivos: list[dict], limite_bytes: int) -> list[dic
         for caminho, tamanho in sorted(
             tamanhos.items(), key=lambda item: item[1], reverse=True
         )
-        if tamanho > limite_bytes
+        if tamanho >= limite_bytes
     ]
 
 
@@ -639,7 +639,7 @@ class GerenciadorGit:
             try:
                 caminho = raiz / relativo
                 info = caminho.lstat()
-                if not caminho.is_symlink() and info.st_size > limite_bytes:
+                if not caminho.is_symlink() and info.st_size >= limite_bytes:
                     pesados.append({
                         "caminho": relativo,
                         "tamanho_bytes": info.st_size,
@@ -761,7 +761,7 @@ class GerenciadorGit:
             motivos = []
             if detalhe_ignore:
                 motivos.append(detalhe_ignore["origem"])
-            if tamanho > limite_bytes:
+            if tamanho >= limite_bytes:
                 motivos.append("> 100 MB")
             if not motivos:
                 continue
@@ -1607,7 +1607,7 @@ class GerenciadorGit:
                     regra_ignorada = ignorados_detalhes.get(caminho, {})
                     if regra_ignorada:
                         motivos.append(regra_ignorada["origem"])
-                    if tamanho > limite_bytes:
+                    if tamanho >= limite_bytes:
                         motivos.append("> 100 MB")
                     if motivos:
                         commit["arquivos_bloqueados"].append({
@@ -1616,7 +1616,7 @@ class GerenciadorGit:
                             "motivos": motivos,
                             "regra_global": regra_ignorada.get("regra_global", ""),
                         })
-                    if tamanho > limite_bytes:
+                    if tamanho >= limite_bytes:
                         commit["arquivos_pesados"].append({
                             "caminho": caminho,
                             "tamanho_bytes": tamanho,
@@ -2597,46 +2597,69 @@ class GerenciadorGit:
                 )
             commits = selecionados
 
-        bloqueados = {}
+        ignorados = set()
+        arquivos_acima_limite = {}
         for commit in commits:
             for item in commit.get("arquivos_bloqueados", []):
                 caminho = str(item.get("caminho", "")).strip()
-                if caminho:
-                    bloqueados.setdefault(caminho, set()).update(
-                        item.get("motivos", [])
-                    )
-            for item in (
-                *commit.get("arquivos_pesados", []),
-                *commit.get("pastas_pesadas", []),
-            ):
+                if caminho and any(
+                    motivo in {".gitignore", "Ignore Global"}
+                    for motivo in item.get("motivos", [])
+                ):
+                    ignorados.add(caminho)
+            ignorados.update(
+                str(caminho).strip()
+                for caminho in commit.get("arquivos_ignorados", [])
+                if str(caminho).strip()
+            )
+            for item in commit.get("arquivos_pesados", []):
                 caminho = str(item.get("caminho", "")).strip()
-                if caminho:
-                    bloqueados.setdefault(caminho, set()).add("acima de 100 MB")
-            for caminho in commit.get("arquivos_ignorados", []):
-                caminho = str(caminho or "").strip()
-                if caminho:
-                    bloqueados.setdefault(caminho, set()).add("Ignore Global")
-        if bloqueados:
+                tamanho = int(item.get("tamanho_bytes", 0) or 0)
+                if caminho and tamanho >= LIMITE_ARQUIVO_GIT_GRANDE_BYTES:
+                    anterior = arquivos_acima_limite.get(caminho, 0)
+                    arquivos_acima_limite[caminho] = max(anterior, tamanho)
+            for item in commit.get("arquivos_bloqueados", []):
+                caminho = str(item.get("caminho", "")).strip()
+                tamanho = int(item.get("tamanho_bytes", 0) or 0)
+                motivos = set(item.get("motivos", []))
+                if (
+                    caminho
+                    and not item.get("eh_pasta")
+                    and tamanho >= LIMITE_ARQUIVO_GIT_GRANDE_BYTES
+                    and any("100 MB" in motivo for motivo in motivos)
+                ):
+                    anterior = arquivos_acima_limite.get(caminho, 0)
+                    arquivos_acima_limite[caminho] = max(anterior, tamanho)
+
+        if arquivos_acima_limite:
             lista = "\n".join(
-                f"• {caminho}"
-                + (
-                    f" ({', '.join(sorted(motivos))})"
-                    if motivos else ""
+                f"• {caminho} — {tamanho:,} bytes"
+                for caminho, tamanho in sorted(
+                    arquivos_acima_limite.items(),
+                    key=lambda item: (-item[1], item[0].casefold()),
                 )
-                for caminho, motivos in list(sorted(bloqueados.items()))[:10]
             )
             return ResultadoGit(
                 ok=False,
                 saida="",
                 erro=(
-                    "Envio bloqueado: os commits pendentes incluem arquivos "
-                    "ignorados ou acima do limite de 100 MB:\n"
+                    "Envio bloqueado: arquivos individuais atingem o limite "
+                    "de 100 MiB:\n"
                     f"{lista}\n"
-                    "Removê-los do índice não apaga esses blobs dos commits "
-                    "anteriores. Use a ação de limpeza do histórico no painel Enviar."
+                    "Use a limpeza do histórico no painel Enviar para removê-los."
                 ),
             )
-        return ResultadoGit(ok=True, saida="", erro="")
+        aviso = ""
+        if ignorados:
+            lista = "\n".join(
+                f"• {caminho}" for caminho in sorted(ignorados)[:10]
+            )
+            aviso = (
+                "Aviso: os commits pendentes contêm arquivos listados no "
+                ".gitignore / Ignore Global"
+                + (f":\n{lista}" if lista else "")
+            )
+        return ResultadoGit(ok=True, saida=aviso, erro="")
 
     @staticmethod
     def _push_rejeitado_por_historico_divergente(erro: str) -> bool:
@@ -3613,7 +3636,7 @@ class GerenciadorGit:
                 motivos = []
                 if detalhe_ignore:
                     motivos.append(detalhe_ignore.get("origem", ".gitignore"))
-                if tamanho > LIMITE_ARQUIVO_GIT_GRANDE_BYTES:
+                if tamanho >= LIMITE_ARQUIVO_GIT_GRANDE_BYTES:
                     motivos.append("> 100 MB")
                 if motivos:
                     versao["arquivos_bloqueados"].append({

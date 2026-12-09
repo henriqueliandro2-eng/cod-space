@@ -387,12 +387,14 @@ ENVIOS PENDENTES E CANCELAMENTO:
     representa exatamente o tráfego comprimido da rede.
   • "Enviar até esta versão" executa
     git push origin <hash>:<branch_atual>, validando os commits anteriores.
-  • Arquivos acima de 100 MB e caminhos ignorados bloqueiam o envio. O painel
-    mostra um card com os caminhos e "Limpar histórico preso e destravar envio".
-    Após confirmação, a limpeza afeta somente o histórico local e mantém os
-    arquivos do projeto no disco. Com base remota, usa reset --soft até a base
-    e remove os caminhos do índice. Sem commit remoto, reconstrói um commit
-    inicial limpo por índice temporário. O GitHub não é alterado.
+  • Arquivos individuais com pelo menos 100 MiB bloqueiam o envio, com nome e
+    tamanho exato em bytes. Arquivos listados no `.gitignore` ou Ignore Global
+    geram aviso com caminhos, mas não bloqueiam o push se estiverem abaixo do
+    limite. O card mantém a ação opcional "Limpar histórico preso e destravar
+    envio". Após confirmação, a limpeza afeta somente o histórico local e
+    mantém os arquivos do projeto no disco. Com base remota, usa reset --soft
+    até a base e remove os caminhos do índice. Sem commit remoto, reconstrói
+    um commit inicial limpo por índice temporário. O GitHub não é alterado.
   • Os cards de Enviar e do histórico local mostram o tamanho estimado dos
     blobs; avisos resumidos identificam arquivos grandes ou ignorados.
   • "Ignore Global" agrupa as regras, a limpeza do índice e a lista de arquivos
