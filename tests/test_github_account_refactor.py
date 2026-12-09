@@ -1,4 +1,5 @@
 import os
+import base64
 import json
 import sys
 import tempfile
@@ -9,7 +10,6 @@ from pathlib import Path
 import types
 from types import SimpleNamespace
 from unittest import mock
-from urllib.parse import quote
 
 _GITS_DIR = Path(__file__).resolve().parents[1] / "_MOTORES_" / "GITS"
 if "_MOTORES_.GITS" not in sys.modules:
@@ -19,6 +19,7 @@ if "_MOTORES_.GITS" not in sys.modules:
 
 from _MOTORES_.GITS import git_config
 from _MOTORES_.GITS import git_api
+from _MOTORES_.GITS import git_gerente
 from _MOTORES_.GITS.git_api import GitHubAPI
 from _MOTORES_.GITS.git_gerente import GerenciadorGit, ResultadoGit
 from _MOTORES_.GITS.git_autentica import GerenciadorAuth
@@ -265,6 +266,7 @@ class TestContaGitHubCentral(unittest.TestCase):
                 mock.patch.object(git_config, "_ARQUIVO", pasta / "github.json"),
                 mock.patch.object(git_config, "_ARQUIVOS_LEGADOS", ()),
                 mock.patch.object(git_config, "_inst", None),
+                mock.patch.dict(os.environ, {"GIT_CONFIG_COUNT": "0"}),
             ):
                 git_config.ConfiguracaoGitHub().registrar_sessao(
                     token, "conta-ativa", "Conta Ativa"
@@ -300,10 +302,24 @@ class TestContaGitHubCentral(unittest.TestCase):
 
                 self.assertTrue(resultado.ok)
                 argumentos_git = executar.call_args.args[0]
-                argumentos_texto = " ".join(argumentos_git)
-                self.assertIn("credential.helper=", argumentos_texto)
-                self.assertIn("credential.helper=store", argumentos_texto)
-                self.assertNotIn(token, repr(executar.call_args))
+                ambiente = executar.call_args.args[2]
+                self.assertNotIn(token, argumentos_git)
+                self.assertEqual(ambiente["GIT_TERMINAL_PROMPT"], "0")
+                self.assertEqual(ambiente["GCM_INTERACTIVE"], "never")
+                self.assertEqual(ambiente["GIT_CONFIG_COUNT"], "2")
+                self.assertEqual(ambiente["GIT_CONFIG_KEY_0"], "credential.helper")
+                self.assertEqual(ambiente["GIT_CONFIG_VALUE_0"], "")
+                self.assertEqual(
+                    ambiente["GIT_CONFIG_KEY_1"],
+                    "http.https://github.com/.extraheader",
+                )
+                esperado = base64.b64encode(
+                    f"x-access-token:{token}".encode("utf-8")
+                ).decode("ascii")
+                self.assertEqual(
+                    ambiente["GIT_CONFIG_VALUE_1"],
+                    f"AUTHORIZATION: basic {esperado}",
+                )
 
     def test_sync_release_preserva_metadados_manualmente_configurados(self):
         with tempfile.TemporaryDirectory() as diretorio:
@@ -422,64 +438,59 @@ class TestContaGitHubCentral(unittest.TestCase):
         )
 
 
-class TestCredencialGitTemporaria(unittest.TestCase):
-    def test_credencial_git_nao_vaza_para_argumentos_config_ou_resultado(self):
+class TestAutenticacaoGitPorAmbiente(unittest.TestCase):
+    def test_basic_auth_vai_ao_env_do_subprocess_sem_token_em_argv_ou_saida(self):
         token = "ghp_token_de_teste+/"
-        chamadas = []
-        caminho_credencial = ""
+        b64 = base64.b64encode(
+            f"x-access-token:{token}".encode("utf-8")
+        ).decode("ascii")
         gerente = GerenciadorGit()
 
         with tempfile.TemporaryDirectory() as diretorio:
-            repo = Path(diretorio) / "projeto"
-            repo.mkdir()
-            inicializado = gerente._executar(["init"], str(repo))
-            if not inicializado.ok:
-                self.skipTest("Git não está disponível")
-            remoto = "https://github.com/owner/repo.git"
-            gerente._executar(["remote", "add", "origin", remoto], str(repo))
-            executar_git = gerente._executar
-
-            def executar(args, pasta, env=None, **kwargs):
-                nonlocal caminho_credencial
-                chamadas.append((list(args), dict(env or {})))
-                if args[:3] == ["remote", "get-url", "origin"]:
-                    return executar_git(args, pasta, env, **kwargs)
-                self.assertEqual(args[:2], ["-c", "credential.helper="])
-                helper = next(
-                    item for item in args
-                    if item.startswith("credential.helper=store ")
-                )
-                caminho_credencial = helper.split('--file="', 1)[1].rstrip('"')
-                self.assertTrue(os.path.isfile(caminho_credencial))
-                conteudo = Path(caminho_credencial).read_text(encoding="utf-8")
-                self.assertIn(quote(token, safe=""), conteudo)
-                self.assertNotIn(token, args)
-                self.assertNotIn(token, str(env))
-                return ResultadoGit(
-                    ok=False,
-                    saida="",
-                    erro=f"falha com {token} ({quote(token, safe='')})",
-                )
-
             sessao = SimpleNamespace(esta_logado=lambda: True, token=token)
             with (
-                mock.patch.object(gerente, "_executar", side_effect=executar),
+                mock.patch.dict(os.environ, {"GIT_CONFIG_COUNT": "0"}),
+                mock.patch.object(
+                    gerente, "_operacao_usa_github", return_value=True
+                ),
+                mock.patch.object(
+                    git_gerente.subprocess,
+                    "run",
+                    return_value=SimpleNamespace(
+                        stdout="", stderr=f"error {token} {b64}", returncode=1
+                    ),
+                ) as subprocess_run,
                 mock.patch.object(
                     git_config, "config_github", return_value=sessao
                 ),
             ):
                 resultado = gerente._executar_autenticado(
-                    ["push", "origin", "main"], str(repo), token
+                    ["ls-remote", "https://github.com/owner/repo.git"],
+                    diretorio,
+                    token,
                 )
 
-            config_git = (repo / ".git" / "config").read_text(encoding="utf-8")
-            self.assertIn(remoto, config_git)
-            self.assertNotIn(token, config_git)
+        argumentos, = subprocess_run.call_args.args
+        ambiente = subprocess_run.call_args.kwargs["env"]
+        self.assertNotIn(token, argumentos)
+        self.assertNotIn(b64, argumentos)
+        self.assertEqual(ambiente["GIT_TERMINAL_PROMPT"], "0")
+        self.assertEqual(ambiente["GCM_INTERACTIVE"], "never")
+        self.assertEqual(ambiente["GIT_CONFIG_COUNT"], "2")
+        self.assertEqual(ambiente["GIT_CONFIG_KEY_0"], "credential.helper")
+        self.assertEqual(ambiente["GIT_CONFIG_VALUE_0"], "")
+        self.assertEqual(
+            ambiente["GIT_CONFIG_KEY_1"],
+            "http.https://github.com/.extraheader",
+        )
+        self.assertEqual(
+            ambiente["GIT_CONFIG_VALUE_1"],
+            f"AUTHORIZATION: basic {b64}",
+        )
+        self.assertEqual(subprocess_run.call_args.kwargs["cwd"], diretorio)
 
         self.assertNotIn(token, resultado.erro)
-        self.assertNotIn(quote(token, safe=""), resultado.erro)
-        self.assertFalse(os.path.exists(caminho_credencial))
-        self.assertNotIn(token, repr(chamadas))
+        self.assertNotIn(b64, resultado.erro)
 
     def test_operacao_github_sem_token_nao_usa_credenciais_globais(self):
         gerente = GerenciadorGit()
@@ -521,6 +532,7 @@ class TestCredencialGitTemporaria(unittest.TestCase):
                 ),
                 mock.patch.object(git_config, "_ARQUIVOS_LEGADOS", ()),
                 mock.patch.object(git_config, "_inst", None),
+                mock.patch.dict(os.environ, {"GIT_CONFIG_COUNT": "0"}),
             ):
                 cfg = git_config.ConfiguracaoGitHub()
                 cfg.registrar_sessao(token, "conta-ativa", "Conta Ativa")
@@ -532,23 +544,20 @@ class TestCredencialGitTemporaria(unittest.TestCase):
 
                 def executar_git(args, cwd, env=None, **_kwargs):
                     argumentos = list(args)
-                    self.assertEqual(argumentos[:2], ["-c", "credential.helper="])
-                    helper = next(
-                        item
-                        for item in argumentos
-                        if item.startswith("credential.helper=store ")
-                    )
-                    caminho_credencial = helper.split(
-                        '--file="', 1
-                    )[1].rstrip('"')
-                    self.assertTrue(os.path.isfile(caminho_credencial))
-                    conteudo = Path(caminho_credencial).read_text(
-                        encoding="utf-8"
-                    )
-                    self.assertIn(quote(token, safe=""), conteudo)
                     self.assertNotIn(token, argumentos)
-                    self.assertNotIn(token, str(env))
-                    verificacoes.append((Path(cwd), argumentos))
+                    b64 = base64.b64encode(
+                        f"x-access-token:{token}".encode("utf-8")
+                    ).decode("ascii")
+                    self.assertEqual(env["GIT_CONFIG_KEY_0"], "credential.helper")
+                    self.assertEqual(
+                        env["GIT_CONFIG_KEY_1"],
+                        "http.https://github.com/.extraheader",
+                    )
+                    self.assertEqual(
+                        env["GIT_CONFIG_VALUE_1"],
+                        f"AUTHORIZATION: basic {b64}",
+                    )
+                    verificacoes.append((Path(cwd), argumentos, dict(env)))
                     return ResultadoGit(ok=True, saida="", erro="")
 
                 with (
@@ -573,7 +582,7 @@ class TestCredencialGitTemporaria(unittest.TestCase):
                         self.assertTrue(resultado.ok)
 
                 self.assertEqual(
-                    [cwd for cwd, _args in verificacoes],
+                    [cwd for cwd, _args, _env in verificacoes],
                     [privado, externo],
                 )
 
@@ -607,19 +616,18 @@ class TestCredencialGitTemporaria(unittest.TestCase):
         sessao = SimpleNamespace(esta_logado=lambda: True, token=token)
 
         def executar(args, pasta, env=None, **kwargs):
-            helper = next(
-                item for item in args
-                if item.startswith("credential.helper=store ")
-            )
-            caminho = helper.split('--file="', 1)[1].rstrip('"')
-            self.assertIn(
-                quote(token, safe=""),
-                Path(caminho).read_text(encoding="utf-8"),
-            )
+            b64 = base64.b64encode(
+                f"x-access-token:{token}".encode("utf-8")
+            ).decode("ascii")
             self.assertNotIn(token, args)
+            self.assertEqual(
+                env["GIT_CONFIG_VALUE_1"],
+                f"AUTHORIZATION: basic {b64}",
+            )
             return ResultadoGit(ok=True, saida="", erro="")
 
         with (
+            mock.patch.dict(os.environ, {"GIT_CONFIG_COUNT": "0"}),
             mock.patch.object(gerente, "_operacao_usa_github", return_value=True),
             mock.patch.object(gerente, "_executar", side_effect=executar),
             mock.patch.object(git_config, "config_github", return_value=sessao),
@@ -629,6 +637,57 @@ class TestCredencialGitTemporaria(unittest.TestCase):
             )
 
         self.assertTrue(resultado.ok)
+
+    def test_autenticacao_git_acrescenta_config_env_existente(self):
+        token = "token-com-config-existente"
+        b64 = base64.b64encode(
+            f"x-access-token:{token}".encode("utf-8")
+        ).decode("ascii")
+        gerente = GerenciadorGit()
+        sessao = SimpleNamespace(esta_logado=lambda: True, token=token)
+        chamadas = []
+
+        with (
+            mock.patch.dict(
+                os.environ,
+                {
+                    "GIT_CONFIG_COUNT": "1",
+                    "GIT_CONFIG_KEY_0": "safe.directory",
+                    "GIT_CONFIG_VALUE_0": "*",
+                },
+            ),
+            mock.patch.object(
+                gerente, "_operacao_usa_github", return_value=True
+            ),
+            mock.patch.object(
+                gerente,
+                "_executar",
+                side_effect=lambda args, pasta, env=None, **kwargs: (
+                    chamadas.append((args, pasta, dict(env or {})))
+                    or ResultadoGit(ok=True, saida="", erro="")
+                ),
+            ),
+            mock.patch.object(git_config, "config_github", return_value=sessao),
+        ):
+            resultado = gerente._executar_autenticado(
+                ["ls-remote", "https://github.com/owner/repo.git"],
+                ".",
+                token,
+            )
+
+        self.assertTrue(resultado.ok)
+        ambiente = chamadas[0][2]
+        self.assertEqual(ambiente["GIT_CONFIG_COUNT"], "3")
+        self.assertEqual(ambiente["GIT_CONFIG_KEY_1"], "credential.helper")
+        self.assertEqual(ambiente["GIT_CONFIG_VALUE_1"], "")
+        self.assertEqual(
+            ambiente["GIT_CONFIG_KEY_2"],
+            "http.https://github.com/.extraheader",
+        )
+        self.assertEqual(
+            ambiente["GIT_CONFIG_VALUE_2"],
+            f"AUTHORIZATION: basic {b64}",
+        )
 
     def test_push_seletivo_encaminha_push_ao_executor_autenticado(self):
         gerente = GerenciadorGit()

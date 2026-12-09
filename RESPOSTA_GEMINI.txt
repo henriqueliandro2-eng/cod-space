@@ -1,33 +1,21 @@
-## Correção definitiva da autenticação do Release no Windows
+## Correção da autenticação no Git for Windows
 
-- Rastreei `ProcessoReleaseThread.run()` até `host.run_git(..., authenticated=True)`,
-  `LegacyMainWindowExecutableHost.run_git()`, `GerenciadorGit.executar_autenticado()`,
-  `_executar_autenticado()` e, por fim, `_executar()`/`subprocess.Popen` com
-  `cwd` explícito, `GIT_TERMINAL_PROMPT=0` e flags Git `-c`.
-- O host legado condicionava a resolução do GerenciadorGit ao estado do
-  `_motor_loader`. Como o Executável é carregado sob demanda, um host sem loader
-  ou sem GITS marcado ativo podia interromper o caminho antes de usar o
-  executor. Agora instancia o GerenciadorGit diretamente: o serviço não depende
-  de painel Git nem de atributo previamente populado na MainWindow.
-- Sem token ativo, o host retorna `Nenhuma conta GitHub autenticada ativa.`.
-  Também corrigi o próprio executor Git: uma operação GitHub sem token retorna
-  erro estruturado antes de chamar subprocesso, sem permitir fallback a
-  credenciais globais nem produzir `terminal prompts disabled`.
-- `cwd` continua sendo passado sem substituição ao GerenciadorGit, tanto para
-  o checkout privado quanto para a pasta local do repositório externo.
-- Adicionei teste de integração com o host real, uma MainWindow dummy sem
-  `_motor_loader` e `GerenciadorGit` real. Ele valida que `ls-remote` recebe
-  `-c credential.helper=`, o helper temporário contém o token da conta ativa,
-  o token não aparece nos argumentos/ambiente e ambos os diretórios são usados
-  como `cwd`. O limite subprocesso é interceptado no teste; não é feita chamada
-  de rede ao GitHub.
-- Adicionei teste garantindo que a ausência de conta ativa retorna erro
-  explícito e não invoca subprocesso. Atualizei também o teste antigo que
-  permitia silenciosamente executar clone sem token.
-- Validação: `python3 -m compileall -q .` passou. Os testes focados
-  `tests/test_github_account_refactor.py` e `tests/test_import_smoke.py`
-  executaram 17 testes; 16 passaram e 1 foi ignorado por dependência Qt nativa.
-- `python3 -m unittest` executou 33 testes, com 16 erros de importação por
-  dependências ausentes no ambiente (`PySide6.QtCore`/`QtWidgets`, `qtawesome`
-  e `typing_extensions`) e 1 teste ignorado. O erro do fluxo de Release não
-  ocorreu nos testes focados.
+- Substituí o credential helper temporário em `_MOTORES_/GITS/git_gerente.py`
+  por autenticação HTTP Basic via `GIT_CONFIG_*` no ambiente do subprocesso.
+  O cabeçalho codifica `x-access-token:<token>` em Base64. O token e o cabeçalho
+  nunca entram no `argv`, arquivo `.git/config` ou logs; resultados também
+  mascaram o token e sua codificação.
+- O ambiente define `GIT_TERMINAL_PROMPT=0`, `GCM_INTERACTIVE=never`, limpa
+  `credential.helper` herdado e define
+  `http.https://github.com/.extraheader`. Se `GIT_CONFIG_COUNT` já existe,
+  as novas chaves são adicionadas após os índices existentes.
+- Os mapeamentos `insteadOf` para remotos GitHub SSH permanecem como opções Git
+  sem credenciais, permitindo que o cabeçalho HTTP seja usado sem alterar o
+  remoto salvo. Nenhum script/arquivo de helper temporário é criado.
+- `git_autentica.py` implementa apenas Device Flow/OAuth e não monta ambiente
+  nem executa comandos Git; por isso, o ajuste de execução pertence ao
+  `git_gerente.py`.
+- Atualizei testes para inspecionar o `env` efetivamente entregue a
+  `subprocess.run`, verificar ausência do token no argv/saída, cobrir
+  `GIT_CONFIG_COUNT` preexistente e confirmar o `cwd` em ambos os repositórios.
+  Mantive ainda o teste do host lazy com o `GerenciadorGit` real.

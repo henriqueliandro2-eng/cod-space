@@ -5,6 +5,7 @@ Detecta se Git está instalado, instala automaticamente se não estiver,
 e executa todas as operações Git locais via subprocess.
 Sem terminal visível para o usuário.
 """
+import base64
 import csv
 import os
 import re
@@ -18,7 +19,7 @@ import urllib.request
 import tempfile
 import uuid
 from collections import OrderedDict
-from urllib.parse import quote, urlsplit
+from urllib.parse import urlsplit
 from pathlib import Path
 from dataclasses import dataclass, field
 from COMPARTILHADO_.processos.processo_sem_console import opcoes_processo_sem_console
@@ -3114,7 +3115,7 @@ class GerenciadorGit:
         caminho_arquivo_ignore: str | None = None,
         cancel_event=None,
     ) -> ResultadoGit:
-        """Envia usando helper temporário, sem token na URL ou nos argumentos."""
+        """Envia usando autenticação GitHub via ambiente do subprocesso."""
         ignore_file, erro_ignore = self._arquivo_ignore_global(
             caminho_arquivo_ignore
         )
@@ -3312,7 +3313,7 @@ class GerenciadorGit:
         )
 
     def baixar_projeto(self, url: str, destino: str, token: str) -> ResultadoGit:
-        """Clona preservando a URL original e usando helper temporário."""
+        """Clona com autenticação do ambiente, preservando a URL original."""
         return self._executar_autenticado(
             ["clone", url, destino], None, token
         )
@@ -3362,12 +3363,7 @@ class GerenciadorGit:
         timeout: int = 60,
         cancel_event=None,
     ) -> ResultadoGit:
-        """Executa Git com uma credencial temporária isolada por operação.
-
-        O token fica somente no arquivo temporário do credential helper durante
-        o processo filho. Ele não entra na URL, nos argumentos nem no remoto
-        persistido em `.git/config`.
-        """
+        """Executa GitHub HTTPS com autenticação no ambiente do subprocesso."""
         usa_github = self._operacao_usa_github(args, pasta)
         if not usa_github:
             return self._executar(
@@ -3388,70 +3384,62 @@ class GerenciadorGit:
                 erro="Nenhuma conta GitHub autenticada ativa.",
             )
 
-        credencial_path = ""
         try:
-            if token:
-                with tempfile.NamedTemporaryFile(
-                    mode="w",
-                    encoding="utf-8",
-                    prefix="hen_git_",
-                    suffix=".credentials",
-                    delete=False,
-                ) as credencial:
-                    credencial.write(
-                        "https://x-access-token:"
-                        f"{quote(token, safe='')}@github.com\n"
-                    )
-                    credencial_path = credencial.name
-                try:
-                    os.chmod(credencial_path, 0o600)
-                except OSError:
-                    pass
-
-            configuracoes = [
-                "-c",
-                "credential.helper=",
-                "-c",
-                "http.https://github.com/.extraheader=",
-                "-c",
-                "url.https://github.com/.insteadOf=git@github.com:",
-                "-c",
-                "url.https://github.com/.insteadOf=ssh://git@github.com/",
-            ]
-            if credencial_path:
-                configuracoes.extend([
-                    "-c",
-                    f'credential.helper=store --file="{credencial_path}"',
-                ])
-            resultado = self._executar(
-                [*configuracoes, *args],
-                pasta,
-                {"GIT_TERMINAL_PROMPT": "0"},
-                timeout=timeout,
-                cancel_event=cancel_event,
-            )
-            texto_credencial = quote(token, safe="") if token else ""
-            def _ocultar_credencial(texto: str) -> str:
-                texto = str(texto or "")
-                if token:
-                    texto = texto.replace(token, "[credencial omitida]")
-                if texto_credencial:
-                    texto = texto.replace(
-                        texto_credencial, "[credencial omitida]"
-                    )
-                return texto
-
+            config_count = int(os.environ.get("GIT_CONFIG_COUNT", "0"))
+        except ValueError:
             return ResultadoGit(
-                ok=resultado.ok,
-                saida=_ocultar_credencial(resultado.saida),
-                erro=_ocultar_credencial(resultado.erro),
+                ok=False,
+                saida="",
+                erro="GIT_CONFIG_COUNT contém um valor inválido.",
             )
-        finally:
-            if credencial_path:
-                try:
-                    os.unlink(credencial_path)
-                except OSError:
-                    pass
+        if config_count < 0:
+            return ResultadoGit(
+                ok=False,
+                saida="",
+                erro="GIT_CONFIG_COUNT não pode ser negativo.",
+            )
+
+        b64 = base64.b64encode(
+            f"x-access-token:{token}".encode("utf-8")
+        ).decode("ascii")
+        ambiente = {
+            "GIT_TERMINAL_PROMPT": "0",
+            "GCM_INTERACTIVE": "never",
+            "GIT_CONFIG_COUNT": str(config_count + 2),
+            f"GIT_CONFIG_KEY_{config_count}": "credential.helper",
+            f"GIT_CONFIG_VALUE_{config_count}": "",
+            f"GIT_CONFIG_KEY_{config_count + 1}": (
+                "http.https://github.com/.extraheader"
+            ),
+            f"GIT_CONFIG_VALUE_{config_count + 1}": (
+                f"AUTHORIZATION: basic {b64}"
+            ),
+        }
+        configuracoes_url = [
+            "-c",
+            "url.https://github.com/.insteadOf=git@github.com:",
+            "-c",
+            "url.https://github.com/.insteadOf=ssh://git@github.com/",
+        ]
+        resultado = self._executar(
+            [*configuracoes_url, *args],
+            pasta,
+            ambiente,
+            timeout=timeout,
+            cancel_event=cancel_event,
+        )
+
+        def _ocultar_credencial(texto: str) -> str:
+            texto = str(texto or "")
+            return texto.replace(token, "[credencial omitida]").replace(
+                b64, "[credencial omitida]"
+            )
+
+        return ResultadoGit(
+            ok=resultado.ok,
+            saida=_ocultar_credencial(resultado.saida),
+            erro=_ocultar_credencial(resultado.erro),
+        )
 
     def historico(
         self,

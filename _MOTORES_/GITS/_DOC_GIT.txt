@@ -177,12 +177,14 @@ o usuário entenda sem conhecer o jargão do Git.
                            status, rm --cached. encoding='utf-8',
                            errors='replace' em _executar — necessário
                            no Windows (cp1252).
-                            Operações GitHub HTTPS autenticadas limpam os
-                            credential helpers herdados e usam somente o helper
-                            temporário da operação; o token não é colocado na
-                            URL, argumentos, .git/config ou logs. Remotos SSH
-                            GitHub são convertidos para HTTPS apenas na chamada
-                            do Git, sem alterar o remoto persistido. O token é
+                            Operações GitHub HTTPS autenticadas desativam os
+                            credential helpers herdados e enviam Basic Auth
+                            via GIT_CONFIG_* no ambiente do subprocesso; nenhum
+                            helper ou arquivo temporário é criado, e o token
+                            não é colocado na URL, argumentos, .git/config ou
+                            logs. Remotos SSH GitHub são convertidos para HTTPS
+                            apenas na chamada do Git, sem alterar o remoto
+                            persistido. O token é
                             resolvido da conta ativa central no início de cada
                             operação; tokens capturados antes de uma troca ou
                             logout não são reutilizados.
@@ -540,8 +542,8 @@ FONTES CONSULTADAS (documentação oficial do Git):
     git_ui.set_arquivo_ativo(caminho: str)  — atualiza aba Arquivo
       (chamado em mixin_abas ao trocar aba no editor)
     GerenciadorGit.executar_autenticado(args, pasta, token)
-      — operação Git adicional autenticada; o token permanece no credential
-        helper temporário e é removido dos resultados, sem alterar origin.
+      — operação Git adicional autenticada; Basic Auth é injetado no ambiente
+        do subprocesso e removido dos resultados, sem alterar origin.
 
   SINAL USADO EXTERNAMENTE:
     GitUIProjeto.abrir_painel_git  — emitido ao clicar botão "Main"
@@ -642,12 +644,13 @@ FONTES CONSULTADAS (documentação oficial do Git):
   Release exige `repo` e `workflow`.
 - A exclusão remota deve sempre ser identificada como "Apagar repositório no
   GitHub" e exigir confirmação; nunca confundir com apagar a pasta local.
-- Credenciais para Git HTTPS devem existir somente durante a operação e ser
-  removidas ao final.
-- Em chamadas ao GitHub, `credential.helper=` limpa a cadeia de credenciais
-  herdada do sistema antes de instalar o helper temporário (quando há token);
-  sem sessão, o Git falha sem recorrer a `.git-credentials` ou ao Credential
-  Manager. Headers HTTP de autenticação globais também são limpos na chamada.
+- Credenciais para Git HTTPS são injetadas no ambiente do subprocesso somente
+  durante a operação; não são persistidas.
+- Em chamadas ao GitHub, `GIT_CONFIG_COUNT` acrescenta `credential.helper=`
+  para desativar helpers herdados e `http.https://github.com/.extraheader`
+  com Basic Auth. `GCM_INTERACTIVE=never` e `GIT_TERMINAL_PROMPT=0` impedem
+  prompts ou fallback ao Credential Manager. Sem sessão, a operação falha
+  explicitamente antes de executar Git.
 - Sem strings de fonte hardcoded — ficam em CONFIGURA_/__init__.py
 - Se o script não tiver LOG_/log.py → adicionar
 - subprocess em _executar usa encoding='utf-8', errors='replace'
