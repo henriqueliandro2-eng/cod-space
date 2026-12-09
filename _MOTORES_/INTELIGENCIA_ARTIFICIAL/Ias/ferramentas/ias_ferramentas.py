@@ -238,6 +238,78 @@ def executar_comando(raiz: pathlib.Path, comando: str, terminal_widget) -> None:
         log.erro(_MOD, "executar_comando", str(exc))
 
 
+def executar_comando_isolado(
+    raiz: pathlib.Path,
+    comando: str | list[str],
+    *,
+    timeout: float = 120.0,
+    shell: bool = False,
+    ao_criar_processo=None,
+) -> dict:
+    """Executa um comando em subprocesso próprio, sem usar terminal interativo."""
+    processo = None
+    try:
+        kwargs = {
+            "cwd": str(raiz),
+            "stdout": subprocess.PIPE,
+            "stderr": subprocess.STDOUT,
+            "text": True,
+            "encoding": "utf-8",
+            "errors": "replace",
+            "shell": shell,
+        }
+        if os.name == "nt":
+            kwargs["creationflags"] = getattr(
+                subprocess, "CREATE_NO_WINDOW", 0
+            )
+        processo = subprocess.Popen(comando, **kwargs)
+        if ao_criar_processo is not None:
+            ao_criar_processo(processo)
+        try:
+            saida, _ = processo.communicate(timeout=max(1.0, float(timeout)))
+        except subprocess.TimeoutExpired:
+            processo.kill()
+            saida, _ = processo.communicate()
+            return _resultado(
+                "RUN",
+                ok=False,
+                path=str(comando),
+                summary="Tempo limite excedido",
+                detail=saida or "",
+                error=f"timeout após {timeout:g}s",
+                comando=str(comando),
+                codigo_saida=processo.returncode,
+            )
+        return _resultado(
+            "RUN",
+            ok=processo.returncode == 0,
+            path=str(comando),
+            summary=(
+                "Comando concluído"
+                if processo.returncode == 0
+                else f"Comando terminou com código {processo.returncode}"
+            ),
+            detail=saida or "",
+            error=(
+                None
+                if processo.returncode == 0
+                else f"Código de saída: {processo.returncode}"
+            ),
+            comando=str(comando),
+            codigo_saida=processo.returncode,
+        )
+    except Exception as exc:
+        log.erro(_MOD, "executar_comando_isolado", str(exc))
+        return _resultado(
+            "RUN",
+            ok=False,
+            path=str(comando),
+            summary="Falha ao executar comando",
+            error=str(exc),
+            comando=str(comando),
+        )
+
+
 def checar_imports_faltando(conteudo: str, raiz: pathlib.Path) -> list:
     """
     Analisa os imports de um arquivo Python e retorna lista dos pacotes

@@ -22,6 +22,7 @@ Controle:
 """
 import pathlib
 import re
+from functools import wraps
 
 from PySide6.QtCore import Qt, QThread, QObject, Signal, Slot, QSize
 from LOG_.log import log
@@ -46,6 +47,37 @@ from .._regexes import (
     _RE_VER,
     _RE_PIP_MENTION,
 )
+
+
+def _slot_seguro(nome: str, *, grafo: bool = False):
+    """Impede que exceções de callbacks Qt vazem para sys.excepthook."""
+    def decorador(func):
+        @wraps(func)
+        def protegido(self, *args, **kwargs):
+            try:
+                return func(self, *args, **kwargs)
+            except Exception as exc:
+                log.erro("ias_orquestrador.py", nome, str(exc))
+                try:
+                    self._chat.append_mensagem(
+                        "sistema",
+                        f"Falha isolada na execução da IA: {exc}",
+                    )
+                except Exception:
+                    pass
+                try:
+                    if grafo:
+                        self._finalizar_resposta_grafo()
+                    else:
+                        self._finalizar_ia()
+                except Exception as final_exc:
+                    log.erro(
+                        "ias_orquestrador.py",
+                        f"{nome}.finalizar",
+                        str(final_exc),
+                    )
+        return protegido
+    return decorador
 
 
 # ── IMP-06: worker de indexação FAISS ────────────────────────────────────────
@@ -488,6 +520,8 @@ class _OrquestradorMixin:
         _t.start()
 
     # ⚠️  função grande (64 linhas)
+    @Slot(str)
+    @_slot_seguro("_on_fim")
     def _on_fim(self, resposta: str):
         # IMP-17: descarta resposta se o projeto foi trocado durante a geração
         _raiz_req = getattr(self, "_raiz_no_inicio_ia", None)
@@ -554,26 +588,8 @@ class _OrquestradorMixin:
             self._finalizar_ia()
             return
 
-        # 2.5. Edição cirúrgica no editor aberto (HEN-PATCH)
-        _editado = self._aplicar_edicao_cirurgica(resposta)
-
-        # 2.5b. Ferramentas autônomas: HEN-CRIAR / HEN-DELETAR / HEN-LER / HEN-RUN
+        # 2.5. Ferramentas: fila dedicada fora da MainThread.
         self._executar_ferramentas(resposta)
-
-        # 2.6. Instalação de pacote via IA (HEn-PIP) — protocolo explícito
-        self._processar_hen_pip(resposta)
-
-        # 2.6b. N-05: execução autônoma (HEn-RUN) — só se autonomia ativada
-        self._processar_hen_run(resposta)
-
-        # 2.6b2. Execução via PowerShell (HEn-PWSH)
-        self._processar_hen_pwsh(resposta)
-
-        # 2.6c. Deleção de arquivo (HEn-DEL)
-        self._processar_hen_del(resposta)
-
-        # 2.6d. Operações git (HEn-GIT)
-        self._processar_hen_git(resposta)
 
         if self._barreira_ferramentas_ativa:
             if self._ferramentas_pendentes:
@@ -587,14 +603,6 @@ class _OrquestradorMixin:
         for _pkg in _RE_PIP_MENTION.findall(resposta):
             if _pkg.strip().lower() not in _hen_pip_pkgs:
                 self._chat.add_pip_btn(_pkg.strip())
-
-        # 3. Salva arquivos gerados com # 📁
-        # (só se não houve HEN-PATCH — evita dessincronização editor/disco)
-        salvos = [] if _editado else self._salvar_arquivos_da_resposta(resposta)
-        if salvos:
-            for rel in salvos:
-                self._chat.arquivo_salvo_no_disco(rel)
-            self._atualizar_arvore_host(str(self._raiz))
 
         # 4. Atualiza memória hen
         self._hen.processar_resposta(resposta)
@@ -892,6 +900,7 @@ class _OrquestradorMixin:
         self._chat.adicionar_hen(analise)
 
     @Slot(str)
+    @_slot_seguro("_on_fim_grafo", grafo=True)
     def _on_fim_grafo(self, resposta: str):
         """Handler para resposta_completa do GrafoWorker.
         O crítico pode ser executado internamente pelo grafo, mas hen? é manual.
@@ -927,13 +936,7 @@ class _OrquestradorMixin:
             self._salvar_historico_disco()
             self._finalizar_resposta_grafo()
             return
-        _editado = self._aplicar_edicao_cirurgica(resposta)
         self._executar_ferramentas(resposta)
-        self._processar_hen_pip(resposta)
-        self._processar_hen_run(resposta)
-        self._processar_hen_pwsh(resposta)
-        self._processar_hen_del(resposta)
-        self._processar_hen_git(resposta)
         if self._barreira_ferramentas_ativa:
             if self._ferramentas_pendentes:
                 self._finalizar_resposta_grafo()
@@ -944,11 +947,6 @@ class _OrquestradorMixin:
         for _pkg in _RE_PIP_MENTION.findall(resposta):
             if _pkg.strip().lower() not in _hen_pip_pkgs:
                 self._chat.add_pip_btn(_pkg.strip())
-        salvos = [] if _editado else self._salvar_arquivos_da_resposta(resposta)
-        if salvos:
-            for rel in salvos:
-                self._chat.arquivo_salvo_no_disco(rel)
-            self._atualizar_arvore_host(str(self._raiz))
         self._hen.processar_resposta(resposta)
         self._lbl_mem.setText(f"  {self._hen.n_entradas_memoria()}")
         self._salvar_historico_disco()
@@ -1208,11 +1206,15 @@ class _OrquestradorMixin:
              getattr(self, "_projeto_leitor_worker", None)),
             (getattr(self, "_preparacao_thread", None),
              getattr(self, "_preparacao_worker", None)),
+            (getattr(self, "_ferramentas_thread", None),
+             getattr(self, "_ferramentas_worker", None)),
         )
         for thread, worker in pares:
             if thread is None:
                 continue
             try:
+                if worker is not None and hasattr(worker, "cancelar"):
+                    worker.cancelar()
                 if thread.isRunning():
                     self._evento_ciclo_thread(
                         "QUIT_REQUESTED", thread, worker
@@ -1265,6 +1267,8 @@ class _OrquestradorMixin:
         self._projeto_leitor_worker = None
         self._preparacao_thread = None
         self._preparacao_worker = None
+        self._ferramentas_thread = None
+        self._ferramentas_worker = None
 
         # Leitores antigos podem continuar drenando um os.walk() depois de
         # uma troca rápida de projeto; não deixe o conjunto global perder
@@ -1560,6 +1564,11 @@ class _OrquestradorMixin:
 
     def _parar_ia(self):
         """Para o IAWorker ativo imediatamente e libera o input."""
+        self._run_cancelado = True
+        try:
+            self._cancelar_ferramentas()
+        except Exception as exc:
+            log.erro("ias_orquestrador.py", "_parar_ia", str(exc))
         _estava_preparando = bool(getattr(self, "_ia_preparando", False))
         if _estava_preparando:
             # A preparação lazy também é uma operação cancelável. Invalida
@@ -1594,7 +1603,6 @@ class _OrquestradorMixin:
                     pass
         # Mata todos os QProcess de HEN-RUN/HEN-GIT ativos — impede _ao_terminar
         # de relançar a IA depois que o processo termina naturalmente.
-        self._run_cancelado = True
         for _lista in ("_procs_run", "_procs_git"):
             for _p in getattr(self, _lista, []):
                 try:

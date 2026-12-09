@@ -26,6 +26,8 @@ import ast
 import re
 from typing import TYPE_CHECKING
 
+from PySide6.QtCore import QThread, Slot
+
 from LOG_.log import log
 from COMPARTILHADO_.THREAD.diagnostico_workers import diagnostico_workers
 from _NUCLEO_.contratos import CapabilityUnavailable
@@ -44,6 +46,8 @@ from .._regexes import (
     _RE_FERR_EDITAR,
     _RE_HEN_EXEC,
     _RE_PIP_MENTION,
+    _RE_ARQUIVO_GERADO,
+    _SHELLS_IA,
 )
 from ..ferramentas.ias_leitor import conteudo_arquivo
 
@@ -139,24 +143,14 @@ class _HandlersMixin:
         return chamadas
 
     def _processar_chamadas_legadas(self, resposta: str) -> bool:
-        """Executa chamadas textuais de leitura/listagem e injeta seus resultados.
-
-        Alguns provedores devolvem o protocolo ``read_file(path=...)`` como
-        texto em vez de usar HEN-LER. Sem esta ponte, a IA afirma que chamou
-        uma ferramenta, mas a IDE apenas exibe a chamada.
-        """
+        """Converte chamadas legadas em tarefas para o worker dedicado."""
         raiz = getattr(self, "_raiz", None)
         if raiz is None:
             return False
-
         chamadas = self._extrair_chamadas_legadas(resposta)
         if not chamadas:
             return False
-
-        from ..ferramentas import ias_ferramentas as _ft
-
-        resultados: list[str] = []
-        executou = False
+        tarefas = []
         for nome_raw, argumentos_raw in chamadas:
             nome = nome_raw.lower()
             try:
@@ -195,13 +189,9 @@ class _HandlersMixin:
                         raise ValueError("caminho fora da raiz do projeto")
 
                 if nome in self._FERRAMENTAS_LEGADAS_LISTAR:
-                    pill = self._chat.iniciar_ferramenta("LISTAR", caminho)
-                    resultado = _ft.listar_diretorio(raiz, caminho)
-                    texto = resultado.get("listagem", resultado.get("erro", ""))
+                    tarefa = {"tipo": "LEGACY_LISTAR", "caminho": caminho}
                 elif nome in self._FERRAMENTAS_LEGADAS_LER:
-                    pill = self._chat.iniciar_ferramenta("LER", caminho)
-                    resultado = _ft.ler_arquivo(raiz, caminho)
-                    texto = resultado.get("conteudo", resultado.get("erro", ""))
+                    tarefa = {"tipo": "LEGACY_LER", "caminho": caminho}
                 elif nome in self._FERRAMENTAS_LEGADAS_ESCREVER:
                     conteudo = next(
                         (
@@ -217,13 +207,11 @@ class _HandlersMixin:
                         raise ValueError(
                             "argumento content/text ausente ou inválido"
                         )
-                    pill = self._chat.iniciar_ferramenta("CRIAR", caminho)
-                    resultado = _ft.criar_arquivo(raiz, caminho, conteudo)
-                    texto = (
-                        f"arquivo escrito: {caminho}"
-                        if resultado.get("ok")
-                        else resultado.get("erro", "")
-                    )
+                    tarefa = {
+                        "tipo": "LEGACY_CRIAR",
+                        "caminho": caminho,
+                        "conteudo": conteudo,
+                    }
                 else:
                     antes = next(
                         (
@@ -249,198 +237,252 @@ class _HandlersMixin:
                         raise ValueError(
                             "argumentos old/new (ou before/after) ausentes ou inválidos"
                         )
-                    pill = self._chat.iniciar_ferramenta("EDITAR", caminho)
-                    resultado = _ft.editar_arquivo(raiz, caminho, antes, depois)
-                    texto = (
-                        f"arquivo editado: {caminho}"
-                        if resultado.get("ok")
-                        else resultado.get("erro", "")
-                    )
-
-                ok = bool(resultado.get("ok"))
-                pill.concluir(ok, caminho)
-                if ok and nome in (
-                    self._FERRAMENTAS_LEGADAS_ESCREVER
-                    | self._FERRAMENTAS_LEGADAS_EDITAR
-                ):
-                    self._atualizar_arvore_host(raiz)
-                resultados.append(
-                    f"[RESULTADO FERRAMENTA {nome}: {caminho}]\n{texto}"
-                )
-                executou = True
+                    tarefa = {
+                        "tipo": "LEGACY_EDITAR",
+                        "caminho": caminho,
+                        "de": antes,
+                        "para": depois,
+                    }
+                tarefas.append(tarefa)
             except Exception as exc:
-                resultados.append(f"[ERRO FERRAMENTA {nome}]\n{exc}")
-
-        if not executou:
+                log.erro(
+                    "ias_handlers.py",
+                    "_processar_chamadas_legadas",
+                    str(exc),
+                )
+        if not tarefas:
             return False
-
-        self.historico_chat.append({
-            "role": "assistant",
-            "content": "\n\n".join(resultados),
-        })
+        self._agendar_ferramentas(tarefas)
         return True
 
     # ── Ferramentas autônomas: HEN-CRIAR / HEN-DELETAR / HEN-LER / HEN-LISTAR / HEN-EDITAR ──
 
     def _executar_ferramentas(self, texto: str) -> None:
-        """
-        Detecta e executa blocos HEN-CRIAR, HEN-DELETAR, HEN-LER e HEN-RUN
-        na resposta completa da IA. Chamado em _on_fim() após _aplicar_edicao_cirurgica().
-        """
-        from ..ferramentas import ias_ferramentas as _ft
+        """Cria uma fila ordenada e delega toda I/O ao worker dedicado."""
+        tarefas = self._tarefas_da_resposta(texto)
+        self._agendar_ferramentas(tarefas)
 
-        raiz = getattr(self, "_raiz", None)
-        if raiz is None:
-            log.erro("ias_handlers.py", "_executar_ferramentas",
-                     "self._raiz é None — operações de ferramenta ignoradas")
-            return
+    def _tarefas_da_resposta(self, texto: str) -> list[dict]:
+        """Extrai protocolos reais e preserva a ordem textual."""
+        tarefas: list[tuple[int, dict]] = []
 
-        # ── HEN-CRIAR ──────────────────────────────────────────────────────
-        for caminho_raw, conteudo in _RE_FERR_CRIAR.findall(texto):
-            caminho = caminho_raw.strip()
-            self._set_status("mdi.head-cog", "Executando...", "E")
-            pill = self._chat.iniciar_ferramenta("CRIAR", caminho)
-            res = _ft.criar_arquivo(raiz, caminho, conteudo)
-            self._registrar_resultado_ferramenta(res)
-            if res["ok"]:
-                pill.concluir(True, res['caminho'])
-                self._atualizar_arvore_host(raiz)
-                # ── Checa imports do arquivo criado ──────────────────────────
-                if caminho.endswith(".py"):
-                    for _pkg in _ft.checar_imports_faltando(conteudo, raiz):
-                        self._chat.add_pip_btn(_pkg)
-            else:
-                pill.concluir(False, res['erro'])
-                self.historico_chat.append({
-                    "role": "assistant",
-                    "content": f"[ERRO HEN-CRIAR: {caminho}] {res['erro']} — revise o caminho ou conteúdo e tente novamente.",
-                })
-                self._iniciar_ia()
+        def adicionar(regex, tipo, campos):
+            for match in regex.finditer(texto):
+                valores = match.groups()
+                tarefa = {"tipo": tipo}
+                for indice, chave in enumerate(campos):
+                    tarefa[chave] = valores[indice]
+                tarefas.append((match.start(), tarefa))
 
-        # ── HEN-DELETAR ─────────────────────────────────────────────────────
-        for caminho_raw in _RE_FERR_DELETAR.findall(texto):
-            caminho = caminho_raw.strip()
-            self._set_status("mdi.head-cog", "Executando...", "E")
-            from COMPARTILHADO_.UTILITARIOS.hen_pou_pap import HenPopup
-            if not HenPopup.confirmar(
-                "Confirmar exclusão",
-                f"A IA quer excluir o arquivo:<br><br><code>{caminho}</code>",
-                informativo="Um backup será criado antes da exclusão.",
-                parent=self,
-            ):
-                self._chat.append_mensagem(
-                    "sistema", f"Exclusão de '{caminho}' cancelada."
+        adicionar(_RE_FERR_CRIAR, "CRIAR", ("caminho", "conteudo"))
+        adicionar(_RE_FERR_EDITAR, "EDITAR", ("caminho", "de", "para"))
+        adicionar(_RE_FERR_DELETAR, "DELETAR", ("caminho",))
+        adicionar(_RE_FERR_LER, "LER", ("caminho",))
+        adicionar(_RE_FERR_LISTAR, "LISTAR", ("caminho",))
+        adicionar(_RE_CIRURGICO, "PATCH", ("caminho", "de", "para"))
+        adicionar(_RE_HEN_EXEC, "EXEC", ("script",))
+        adicionar(_RE_HEN_RUN, "RUN", ("comando",))
+        adicionar(_RE_HEN_PWSH, "PWSH", ("comando",))
+        adicionar(_RE_HEN_DEL, "DEL", ("caminho",))
+        adicionar(_RE_HEN_GIT, "GIT", ("comando",))
+        adicionar(_RE_HEN_PIP, "PIP", ("pacote",))
+
+        # Compatibilidade: blocos ```arquivo.py``` também são gravados pelo
+        # worker, nunca pela MainThread.
+        if not _RE_FERR_CRIAR.search(texto):
+            tarefas_codigo = []
+            for match in _RE_ARQUIVO_GERADO.finditer(texto):
+                if match.group(1).lower() in _SHELLS_IA:
+                    continue
+                caminho = re.sub(
+                    r"^#\s*📁?\s*", "", match.group(2).strip()
+                ).strip()
+                if (
+                    not re.search(r"\.\w{1,6}$", caminho)
+                    or " " in caminho
+                    or any(c in caminho for c in ":*?<>|")
+                ):
+                    continue
+                tarefas_codigo.append((
+                    match.start(),
+                    {
+                        "tipo": "CRIAR",
+                        "caminho": caminho.lstrip("/\\"),
+                        "conteudo": match.group(3),
+                    },
+                ))
+            if tarefas_codigo:
+                from COMPARTILHADO_.UTILITARIOS.hen_pou_pap import HenPopup
+                nomes = "<br>".join(
+                    f"&nbsp;&nbsp;• {item[1]['caminho']}"
+                    for item in tarefas_codigo
                 )
-                continue
-            pill = self._chat.iniciar_ferramenta("DELETAR", caminho)
-            res = _ft.deletar_arquivo(raiz, caminho)
-            self._registrar_resultado_ferramenta(res)
-            if res["ok"]:
-                pill.concluir(True, caminho)
-                self._atualizar_arvore_host(raiz)
-            else:
-                pill.concluir(False, res['erro'])
-                self.historico_chat.append({
-                    "role": "assistant",
-                    "content": f"[ERRO HEN-DELETAR: {caminho}] {res['erro']} — verifique se o arquivo existe e tente novamente.",
-                })
-                self._iniciar_ia()
-
-        # ── HEN-LER ─────────────────────────────────────────────────────────
-        for caminho_raw in _RE_FERR_LER.findall(texto):
-            caminho = caminho_raw.strip()
-            pill = self._chat.iniciar_ferramenta("LER", caminho)
-            res = _ft.ler_arquivo(raiz, caminho)
-            self._registrar_resultado_ferramenta(res)
-            if res["ok"]:
-                conteudo_lido = res["conteudo"]
-                pill.concluir(True, caminho)
-                self.historico_chat.append({
-                    "role": "assistant",
-                    "content": f"[CONTEÚDO: {caminho}]\n{conteudo_lido}",
-                })
-                log.info("ias_handlers.py", "_executar_ferramentas",
-                         f"HEN-LER: {caminho} injetado no histórico")
-                self._ler_consecutivo += 1
-                if self._ler_consecutivo > 5:
-                    self._ler_consecutivo = 0
-                    self._chat.append_mensagem(
-                        "sistema",
-                        "⚠ Limite de leituras consecutivas (5) atingido. Reformule a pergunta.",
-                    )
-                    return
-                # A barreira encerra o despacho e relança a IA com este conteúdo.
-            else:
-                pill.concluir(False, res['erro'])
-
-        # ── HEN-LISTAR ───────────────────────────────────────────────────────
-        for pasta_raw in _RE_FERR_LISTAR.findall(texto):
-            pasta = pasta_raw.strip()
-            pill = self._chat.iniciar_ferramenta("LISTAR", pasta)
-            res = _ft.listar_diretorio(raiz, pasta)
-            self._registrar_resultado_ferramenta(res)
-            if res["ok"]:
-                pill.concluir(True, pasta)
-                self.historico_chat.append({
-                    "role": "assistant",
-                    "content": f"[LISTAGEM: {pasta}]\n{res['listagem']}",
-                })
-                log.info("ias_handlers.py", "_executar_ferramentas",
-                         f"HEN-LISTAR: {pasta} injetado no histórico")
-                self._ler_consecutivo += 1
-                if self._ler_consecutivo > 5:
-                    self._ler_consecutivo = 0
-                    self._chat.append_mensagem(
-                        "sistema",
-                        "⚠ Limite de leituras consecutivas (5) atingido. Reformule a pergunta.",
-                    )
-                    return
-                # A barreira encerra o despacho e relança a IA com esta listagem.
-            else:
-                pill.concluir(False, res['erro'])
-
-        # ── HEN-EDITAR ──────────────────────────────────────────────────────
-        for caminho_raw, de, para in _RE_FERR_EDITAR.findall(texto):
-            caminho = caminho_raw.strip()
-            self._set_status("mdi.head-cog", "Executando...", "E")
-            pill = self._chat.iniciar_ferramenta("EDITAR", caminho)
-            res = _ft.editar_arquivo(raiz, caminho, de, para)
-            self._registrar_resultado_ferramenta(res)
-            if res["ok"]:
-                pill.concluir(True, caminho)
-                self._atualizar_arvore_host(raiz)
-                # ── Checa imports do arquivo editado ─────────────────────────
-                if caminho.endswith(".py"):
-                    _lido = _ft.ler_arquivo(raiz, caminho)
-                    if _lido["ok"]:
-                        for _pkg in _ft.checar_imports_faltando(_lido["conteudo"], raiz):
-                            self._chat.add_pip_btn(_pkg)
-            else:
-                self._editar_consecutivo += 1
-                pill.concluir(False, res['erro'])
-                if self._editar_consecutivo >= 3:
-                    self._editar_consecutivo = 0
-                    self._chat.append_mensagem(
-                        "sistema",
-                        "⚠ Limite de edições consecutivas (3) atingido. "
-                        "A IA entrou em loop tentando editar o mesmo arquivo. "
-                        "Reformule o pedido ou abra o arquivo no editor."
-                    )
+                if HenPopup.confirmar(
+                    "Salvar arquivos da IA?",
+                    f"A IA quer salvar <b>{len(tarefas_codigo)}</b> arquivo(s):"
+                    f"<br><br>{nomes}",
+                    informativo="Um backup automático será criado em "
+                    ".hen/backups/ antes de sobrescrever.",
+                    parent=self,
+                ):
+                    tarefas.extend(tarefas_codigo)
                 else:
-                    self.historico_chat.append({
-                        "role": "assistant",
-                        "content": (
-                            f"[ERRO HEN-EDITAR: {caminho}] {res['erro']} — "
-                            "o trecho <<<DE>>> precisa ser copiado EXATAMENTE como está no arquivo "
-                            "(espaços, tabs, quebras de linha incluídos). "
-                            f"Use HEN-LER: {caminho} para reler o arquivo antes de tentar de novo. "
-                            f"Tentativa {self._editar_consecutivo}/3."
-                        ),
-                    })
-                    self._iniciar_ia()
+                    self._chat.append_mensagem(
+                        "sistema", "Salvamento cancelado pelo usuário."
+                    )
 
-        # ── HEn-EXEC ────────────────────────────────────────────────────────
-        self._processar_hen_exec(texto)
+        tarefas.sort(key=lambda item: item[0])
+        saida = []
+        for _, tarefa in tarefas:
+            tarefa["caminho"] = str(tarefa.get("caminho", "")).strip()
+            tarefa["comando"] = str(tarefa.get("comando", "")).strip()
+            tarefa["pacote"] = str(tarefa.get("pacote", "")).strip()
+            tarefa["script"] = str(tarefa.get("script", "")).strip()
+            if tarefa["tipo"] in ("DELETAR", "DEL"):
+                from COMPARTILHADO_.UTILITARIOS.hen_pou_pap import HenPopup
+                caminho = tarefa["caminho"]
+                if not HenPopup.confirmar(
+                    "Confirmar exclusão",
+                    f"A IA quer excluir o arquivo:<br><br><code>{caminho}</code>",
+                    informativo="Um backup será criado antes da exclusão.",
+                    parent=self,
+                ):
+                    self._chat.append_mensagem(
+                        "sistema", f"Exclusão de '{caminho}' cancelada."
+                    )
+                    continue
+            saida.append(tarefa)
+        return saida
+
+    def _garantir_worker_ferramentas(self):
+        if getattr(self, "_ferramentas_worker", None) is not None:
+            return
+        from ..ferramentas.ias_ferramentas_worker import FerramentasWorker
+
+        thread = QThread()
+        worker = FerramentasWorker()
+        worker.moveToThread(thread)
+        worker.pill_iniciada.connect(self._on_ferramenta_pill_iniciada)
+        worker.pill_concluida.connect(self._on_ferramenta_pill_concluida)
+        worker.log_ferramenta.connect(self._on_ferramenta_log)
+        worker.ferramentas_finalizadas.connect(
+            self._on_ferramentas_finalizadas
+        )
+        worker.erro_ferramenta.connect(self._on_ferramenta_erro)
+        thread.finished.connect(worker.deleteLater)
+        self._ferramentas_thread = thread
+        self._ferramentas_worker = worker
+        thread.start()
+
+    def _agendar_ferramentas(self, tarefas: list[dict]) -> None:
+        if not tarefas:
+            return
+        if getattr(self, "_raiz", None) is None:
+            log.erro(
+                "ias_handlers.py",
+                "_agendar_ferramentas",
+                "Nenhum projeto ativo",
+            )
+            return
+        self._garantir_worker_ferramentas()
+        limite = 8
+        turno = getattr(self, "_ferramentas_turno", 0)
+        if turno + len(tarefas) > limite:
+            self._chat.append_mensagem(
+                "sistema",
+                f"Limite de segurança atingido ({limite} ferramentas neste turno).",
+            )
+            return
+        self._ferramentas_turno = turno + len(tarefas)
+        self._barreira_ferramentas_ativa = True
+        self._ferramentas_pendentes = 1
+        self._chat.set_digitando(True)
+        for indice, tarefa in enumerate(tarefas):
+            tarefa["token"] = f"{id(self)}:{turno}:{indice}"
+        self._ferramentas_worker.executar_tarefas.emit({
+            "tarefas": tarefas,
+            "raiz": str(self._raiz),
+            "timeout": float(
+                self.config.get(
+                    "timeout_ferramentas",
+                    self.config.get("timeout", 120.0),
+                )
+            ),
+        })
+
+    def _cancelar_ferramentas(self) -> None:
+        worker = getattr(self, "_ferramentas_worker", None)
+        if worker is not None:
+            try:
+                worker.cancelar()
+            except Exception as exc:
+                log.erro("ias_handlers.py", "_cancelar_ferramentas", str(exc))
+
+    @Slot(str, str, str)
+    def _on_ferramenta_pill_iniciada(
+        self, tipo: str, caminho: str, token: str
+    ) -> None:
+        try:
+            pill = self._chat.iniciar_ferramenta(tipo, caminho)
+            self._ferramentas_pills[token] = pill
+        except Exception as exc:
+            log.erro("ias_handlers.py", "_on_ferramenta_pill_iniciada", str(exc))
+
+    @Slot(str, str, bool, str, str)
+    def _on_ferramenta_pill_concluida(
+        self,
+        _tipo: str,
+        _caminho: str,
+        ok: bool,
+        detalhe: str,
+        token: str,
+    ) -> None:
+        try:
+            pill = self._ferramentas_pills.pop(token, None)
+            if pill is not None:
+                pill.concluir(ok, detalhe)
+        except Exception as exc:
+            log.erro("ias_handlers.py", "_on_ferramenta_pill_concluida", str(exc))
+
+    @Slot(str)
+    def _on_ferramenta_log(self, mensagem: str) -> None:
+        log.info("ias_handlers.py", "_on_ferramenta_log", mensagem)
+
+    @Slot(object)
+    def _on_ferramentas_finalizadas(self, resultados: list) -> None:
+        try:
+            if getattr(self, "_run_cancelado", False):
+                self._ferramentas_pendentes = 0
+                self._barreira_ferramentas_ativa = False
+                self._resposta_pendente_ferramentas = None
+                return
+            for resultado in resultados:
+                self._registrar_resultado_ferramenta(resultado)
+                if (
+                    resultado.get("ok")
+                    and resultado.get("tool") in {
+                        "CRIAR", "EDITAR", "PATCH", "DEL", "EXEC"
+                    }
+                ):
+                    self._atualizar_arvore_host(self._raiz)
+            self._ferramentas_pendentes = 0
+            self._finalizar_barreira_ferramentas()
+        except Exception as exc:
+            log.erro("ias_handlers.py", "_on_ferramentas_finalizadas", str(exc))
+            self._chat.append_mensagem(
+                "sistema", f"Falha ao concluir ferramentas: {exc}"
+            )
+            self._ferramentas_pendentes = 0
+            self._finalizar_barreira_ferramentas()
+
+    @Slot(str)
+    def _on_ferramenta_erro(self, mensagem: str) -> None:
+        try:
+            self._chat.append_mensagem(
+                "sistema", f"Falha na execução da IA: {mensagem}"
+            )
+        except Exception as exc:
+            log.erro("ias_handlers.py", "_on_ferramenta_erro", str(exc))
 
     # ── Edição cirúrgica no editor aberto (HEn-PATCH) ───────────────────────
 
@@ -996,80 +1038,8 @@ class _HandlersMixin:
         self._processar_hen_pip(resposta_fake)
 
     def _processar_hen_pip(self, resposta: str) -> None:
-        """Instala pacotes na venv do projeto por meio do contrato do núcleo."""
-        matches = _RE_HEN_PIP.findall(resposta)
-        if not matches:
-            return
-
-        import html
-
-        host = getattr(self, "_host", None)
-        for pacote_raw in matches:
-            pacote = pacote_raw.strip()
-            if not pacote:
-                continue
-            if host is None:
-                resultado = CapabilityUnavailable(
-                    "install_project_package",
-                    "O host do núcleo não foi conectado ao motor de IA.",
-                )
-                self._chat.append_mensagem("sistema", resultado.message)
-                self._resultado_ferramenta_async(
-                    f"[RESULTADO HEN-PIP: {pacote}]\n{resultado.message}"
-                )
-                continue
-
-            instalado = host.package_installed(pacote)
-            if isinstance(instalado, CapabilityUnavailable):
-                self._chat.append_mensagem(
-                    "sistema", html.escape(instalado.message)
-                )
-                self._resultado_ferramenta_async(
-                    f"[RESULTADO HEN-PIP: {pacote}]\n{instalado.message}"
-                )
-                continue
-
-            if instalado:
-                self._chat.append_mensagem(
-                    "sistema",
-                    f"ℹ️ O pacote <code>{html.escape(pacote)}</code> já está "
-                    "na venv do projeto.",
-                )
-                self._resultado_ferramenta_async(
-                    f"[RESULTADO HEN-PIP: {pacote}]\n"
-                    "Pacote já instalado; nenhuma ação foi executada."
-                )
-                continue
-
-            pill = self._chat.iniciar_ferramenta("PIP", pacote)
-            if not self._ferramenta_async_iniciada():
-                return
-
-            def _ao_terminar_pip(
-                codigo: int,
-                saida: str,
-                _pacote=pacote,
-                _pill=pill,
-            ):
-                sucesso = codigo == 0
-                resumo = saida.strip() or f"código de saída {codigo}"
-                _pill.concluir(sucesso, resumo[-1000:])
-                self._resultado_ferramenta_async(
-                    f"[RESULTADO HEN-PIP: {_pacote}]\n"
-                    f"Código de saída: {codigo}\n{saida}"
-                )
-
-            resultado = host.install_project_package(
-                pacote, on_finished=_ao_terminar_pip
-            )
-            if isinstance(resultado, CapabilityUnavailable):
-                pill.concluir(False, resultado.message)
-                self._chat.append_mensagem(
-                    "sistema", html.escape(resultado.message)
-                )
-                self._resultado_ferramenta_async(
-                    f"[RESULTADO HEN-PIP: {pacote}]\n{resultado.message}"
-                )
+        """Delegação compatível: HEN-PIP usa o worker dedicado."""
+        self._executar_ferramentas(resposta)
 
     # ── Resolução de [VER: arquivo] ───────────────────────────────────────────
 

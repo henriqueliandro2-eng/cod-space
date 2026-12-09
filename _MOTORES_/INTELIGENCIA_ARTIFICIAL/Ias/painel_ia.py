@@ -470,6 +470,9 @@ class PainelIA(_HandlersMixin, _OrquestradorMixin, QFrame):
         self._barreira_ferramentas_ativa = False
         self._ferramentas_pendentes = 0
         self._resultados_ferramentas = []
+        self._ferramentas_pills: dict[str, object] = {}
+        self._ferramentas_thread: QThread | None = None
+        self._ferramentas_worker = None
         self._resposta_pendente_ferramentas = None
         self._ferramentas_turno = 0
         self._hen_run_comandos_turno: set[str] = set()
@@ -924,6 +927,7 @@ class PainelIA(_HandlersMixin, _OrquestradorMixin, QFrame):
         self._barreira_ferramentas_ativa = False
         self._ferramentas_pendentes = 0
         self._resultados_ferramentas = []
+        self._ferramentas_pills.clear()
 
         self._hen = henManager()
         self._hen.carregar(raiz)

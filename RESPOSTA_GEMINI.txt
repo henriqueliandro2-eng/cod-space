@@ -1,0 +1,79 @@
+ARQUITETURA CONCORRENTE DE FERRAMENTAS DA IA
+
+ARQUIVOS ALTERADOS
+
+- _MOTORES_/INTELIGENCIA_ARTIFICIAL/Ias/ferramentas/ias_ferramentas_worker.py (novo)
+  - FerramentasWorker(QObject) dedicado à execução da IA.
+  - QThread própria criada pelo PainelIA, fora da MainThread.
+  - Fila interna sequencial: uma carga por vez, ferramentas na ordem textual.
+  - Sinais Qt thread-safe: pill_iniciada, pill_concluida,
+    log_ferramenta, ferramentas_finalizadas e erro_ferramenta.
+  - Execução isolada de HEN-CRIAR, HEN-EDITAR, HEN-PATCH,
+    HEN-DELETAR/HEN-DEL, HEN-LER, HEN-LISTAR, HEN-EXEC,
+    HEN-RUN, HEN-PWSH, HEN-GIT, HEN-PIP e chamadas legadas.
+  - Cancelamento cooperativo mata somente o subprocesso atual da IA.
+
+- _MOTORES_/INTELIGENCIA_ARTIFICIAL/Ias/agentes/ias_handlers.py
+  - Remove I/O pesado da MainThread.
+  - Extrai protocolos reais em ordem e cria tarefas estruturadas.
+  - Também move o fallback de blocos ```arquivo.py``` para o worker.
+  - Cria/mantém a QThread dedicada do worker.
+  - Conecta sinais do worker aos slots da UI.
+  - Mantém confirmações de exclusão na UI, antes de agendar a tarefa.
+  - Corrige o KeyError de 'caminho': o handler usa .get() e resultados
+    normalizados, sem acesso direto a chaves opcionais.
+  - Chamadas legadas também são convertidas em tarefas do worker.
+  - O botão pip rápido agora usa o mesmo worker isolado.
+
+- _MOTORES_/INTELIGENCIA_ARTIFICIAL/Ias/agentes/ias_orquestrador.py
+  - _on_fim e _on_fim_grafo agora são protegidos por decorator de exceção.
+  - Falhas de callback são registradas e exibidas sem vazarem para
+    sys.excepthook.
+  - O pipeline principal delega ferramentas somente ao worker dedicado.
+  - O cancelamento da IA chama cancelar_ferramentas().
+  - encerrar_threads() inclui a thread de ferramentas, chama cancelar(),
+    quit(), wait() e deleteLater() para evitar QThread destruída em execução.
+
+- _MOTORES_/INTELIGENCIA_ARTIFICIAL/Ias/ferramentas/ias_ferramentas.py
+  - Adiciona executar_comando_isolado().
+  - Usa subprocess.Popen próprio com cwd do projeto ativo.
+  - CREATE_NO_WINDOW no Windows.
+  - Captura stdout/stderr, timeout configurável e retorno estruturado.
+  - Não usa o terminal interativo nem a ProcessoThread do Executável.
+
+- _MOTORES_/INTELIGENCIA_ARTIFICIAL/Ias/painel_ia.py
+  - Inicializa referências da thread/worker de ferramentas e do mapa de pills.
+  - Mantém o estado do worker disponível para cancelamento e encerramento.
+
+ISOLAMENTO E RESPONSIVIDADE
+
+- A MainThread continua responsável apenas por UI, confirmação e sinais Qt.
+- O fallback legado de blocos ```arquivo.py``` também é gravado pelo worker.
+- Arquivos, sandbox Python e comandos são executados na thread dedicada da IA.
+- HEN-RUN, HEN-PWSH, HEN-GIT e HEN-PIP usam subprocessos próprios.
+- Os comandos não disputam o terminal interativo nem a ProcessoThread.
+- As ferramentas de um turno continuam sequenciais dentro da IA.
+- Outros painéis da IDE seguem paralelos e responsivos.
+- O stop existente da IA cancela a execução da ferramenta sem afetar a IDE.
+
+BLINDAGEM CONTRA CRASH
+
+- Todo resultado de ferramenta é tratado com .get() e fallback seguro.
+- Erros por tarefa são convertidos em resultado falho, nunca em exceção solta.
+- O worker captura exceções externas e sempre sinaliza finalização.
+- _on_fim e _on_fim_grafo capturam exceções de callback.
+- Os slots de pill/resultados do handler capturam exceções de UI.
+- A thread de ferramentas recebe cancelar(), quit(), wait() e deleteLater()
+  no fechamento da janela.
+
+VALIDAÇÃO
+
+Comandos executados:
+
+python -m compileall -q _MOTORES_/INTELIGENCIA_ARTIFICIAL
+python -c "import pathlib,tempfile,sys; ... executar_comando_isolado(...)"
+
+Resultados:
+- compileall concluído sem erros;
+- subprocesso isolado executado com sucesso;
+- git diff --check concluído sem erros.
