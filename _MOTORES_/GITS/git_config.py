@@ -3,6 +3,9 @@
 """
 Salva token, usuário e projetos recentes em JSON local.
 """
+from __future__ import annotations
+
+from collections.abc import Iterable
 import json
 import os
 from LOG_.log import log
@@ -236,7 +239,7 @@ class ConfiguracaoGitHub:
     def registrar_validacao_token(
         self,
         valido: bool,
-        escopos: list[str] | tuple[str, ...] | set[str] | None,
+        escopos: Iterable[str] | None,
         *,
         escopos_informados: bool,
         fine_grained: bool,

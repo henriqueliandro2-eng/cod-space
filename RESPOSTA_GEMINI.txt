@@ -1,24 +1,27 @@
-## Escopos e estado de autenticação GitHub
+## Correção do crash no boot em git_config.py
 
-- O endpoint `/user` agora lê `X-OAuth-Scopes` e grava no perfil ativo os
-  escopos efetivamente informados, resultado de validação, tipo do token e
-  status HTTP. Substituir o token invalida o resultado anterior; respostas
-  associadas a um token não atualizam outro perfil depois de uma troca.
-- Tokens fine-grained `github_pat_...` sem esse cabeçalho são registrados como
-  válidos quando `/user` retorna HTTP 200, com escopos não informados (não são
-  apresentados falsamente como permissões ausentes). A interface informa que
-  o acesso específico será decidido pelo GitHub ao executar a ação.
-- A Tela Inicial mostra um selo de token validado, não validado/ausente ou
-  expirado/inválido. O campo permanece protegido e é limpo após a tentativa.
-- O painel Git destaca em verde os escopos efetivamente disponíveis e em âmbar
-  os escopos OAuth esperados que realmente não vieram no cabeçalho.
-- O push seletivo usa `GerenciadorGit.enviar_ate_versao`, que encaminha o push
-  ao executor autenticado central. Esse executor resolve o token da conta
-  ativa no início da operação, em vez de usar credenciais globais do Git.
-- Testes cobrem persistência dos escopos, token fine-grained sem cabeçalho,
-  troca/invalidação do estado e validação por `/user`.
-- Validação: `python -m compileall -q .` passou e os testes focados passaram
-  (11 executados, 1 ignorado por falta de PySide6). A descoberta completa de
-  `python -m unittest` executa os testes focados, mas falha ao importar 16
-  pacotes do aplicativo porque PySide6, qtawesome e typing_extensions não
-  estão instalados no ambiente.
+- Causa confirmada pelo traceback: a anotação `set[str]` estava no corpo de
+  `ConfiguracaoGitHub`, onde o nome `set` resolve para o método da classe, não
+  para o builtin; isso lançava `TypeError: 'function' object is not subscriptable`
+  durante a definição da classe e interrompia o boot.
+- Corrigi o arquivo adicionando `from __future__ import annotations` e usando
+  `Iterable[str] | None` para os escopos aceitos por `registrar_validacao_token`.
+- Adicionei `tests/test_import_smoke.py`: importa os módulos Git reais,
+  instancia `ConfiguracaoGitHub`, `GerenciadorAuth`, `GitHubAPI` e
+  `GerenciadorGit`, e importa a Tela Inicial e `c__git_ui_projeto._projeto`.
+  O teste só injeta stubs Qt/qtawesome quando o runtime gráfico não pode ser
+  importado. Neste Codespace, PySide6 está disponível no venv, mas seu binding
+  nativo requer `libGL.so.1`, ausente no Linux; o teste usou os stubs previstos.
+- Validação focada: smoke test e testes de contas passaram; um teste Qt foi
+  ignorado por indisponibilidade do runtime nativo. Verificação AST das
+  alterações recentes em GITS/EXECUTAVEL/NUCLEO não encontrou outra anotação
+  de builtin colidindo com método de classe.
+- `python3 -m compileall -q .` passou após remover dependências temporárias de
+  teste que continham um template `.py` inválido dentro de `site-packages`.
+- Testes focados: 13 executados, 12 passaram e 1 teste Qt foi ignorado por
+  dependência nativa indisponível. O smoke test com shims importou os módulos
+  reais e instanciou as quatro classes solicitadas.
+- `python3 -m unittest` executou 29 testes, mas a descoberta completa falhou
+  com 16 erros de importação de dependências externas ausentes no ambiente,
+  incluindo PySide6/qtawesome e langchain_core. O crash reproduzido em
+  `git_config.py` não ocorre mais.
