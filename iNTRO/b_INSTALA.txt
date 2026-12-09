@@ -71,5 +71,4 @@ python main.py --perfil-motores=editor_only --projeto="D:\Hen_Projetos\hen-IDE"
 
 git push --force-with-lease origin main
 
-
 cmdkey /list

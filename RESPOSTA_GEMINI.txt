@@ -1,24 +1,6 @@
-## Correções no Git e no Release do Executável
+Correções concluídas:
+- WinPTY agora localiza agente e DLLs no bundle PyInstaller e no pacote instalado, prioriza seus diretórios no PATH e registra diretórios de DLL.
+- O spec inclui winpty-agent.exe, winpty.dll e conpty.dll, quando disponível, em winpty/ e na raiz do bundle.
+- O watchdog aguarda em intervalos de 2500 ms enquanto WinPTY estiver ativo; só aciona QProcess após detectar que o processo encerrou.
 
-- Painel Git: arquivos listados no `.gitignore` ou Ignore Global abaixo de
-  100 MiB continuam sendo avisados e listados, mas não bloqueiam `Enviar tudo`
-  nem `Enviar até esta versão`. O bloqueio rígido considera apenas arquivos
-  individuais com tamanho `>= 100 MiB` e informa caminho e tamanho exato.
-  `Limpar histórico preso e destravar envio` permanece como opção.
-- Release: `copiar_config_local_para_release` preserva/copia
-  `hidden_imports`, `collect_submodules`, `collect_all`, `extra_deps` e
-  `add_data` do `executavel.json` local. A sincronização também conserva essas
-  listas ao executar a autodetecção.
-- Antes da geração do workflow e da publicação, a configuração do Release
-  completa listas vazias com a autodetecção e os dados locais. Quando
-  `_NUCLEO_/APP/motor_loader.py` existe, valida a presença de
-  `_NUCLEO_/perfis_motores.json` e garante sua inclusão em `add_data` com
-  destino `_NUCLEO_`, evitando `FileNotFoundError` no executável empacotado.
-  O workflow inclui `extra_deps` no `--collect-all` do PyInstaller.
-- Testes cobrem o aviso não-bloqueante por arquivos ignorados, o bloqueio no
-  limite de 100 MiB, a sincronização das listas e a inclusão do JSON essencial
-  no workflow gerado.
-- Documentação atualizada em `_MOTORES_/EXECUTAVEL/_DOC_EXECUTAVEL_.txt`.
-- Validação: `python3 -m compileall -q .` passou. Os testes solicitados,
-  `python3 -m unittest tests/test_import_smoke.py
-  tests/test_github_account_refactor.py`, passaram: 21 testes, 1 ignorado.
+Validação: `python -m compileall -q _MOTORES_/TERMINAIS _MOTORES_/EXECUTAVEL` concluída sem erros.

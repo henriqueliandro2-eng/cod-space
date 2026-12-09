@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import codecs
 import errno
+import importlib.util
 import logging
 import os
 import platform
@@ -324,8 +325,7 @@ class PtyBackend:
         self._mode = "posix_pty"
 
     def _iniciar_winpty(self, *, cwd, env):
-        if getattr(sys, "frozen", False):
-            self._preparar_caminhos_winpty_frozen(env)
+        self._preparar_caminhos_winpty(env)
         from winpty import PtyProcess
 
         kwargs = {
@@ -350,59 +350,77 @@ class PtyBackend:
         )
         self._reader_thread.start()
 
-    def _preparar_caminhos_winpty_frozen(self, env):
-        """Encontra e registra os binários WinPTY incluídos no executável."""
+    def _preparar_caminhos_winpty(self, env):
+        """Prepara os diretórios dos binários antes de carregar pywinpty."""
         raizes = []
         meipass = getattr(sys, "_MEIPASS", None)
         if meipass:
             raizes.append(meipass)
-        executavel = getattr(sys, "executable", "")
-        if executavel:
-            raizes.append(os.path.dirname(executavel))
+            raizes.append(os.path.join(meipass, "winpty"))
+
+        especificacao = importlib.util.find_spec("winpty")
+        if especificacao is not None:
+            raizes.extend(especificacao.submodule_search_locations or ())
+            if especificacao.origin:
+                raizes.append(os.path.dirname(especificacao.origin))
 
         diretorios = []
         agente_encontrado = None
         raizes_visitadas = set()
-        nomes_binarios = {"winpty-agent.exe", "winpty.dll"}
+        nomes_binarios = {"winpty-agent.exe", "winpty.dll", "conpty.dll"}
+        raiz_meipass = os.path.abspath(meipass) if meipass else None
         for raiz in raizes:
             raiz = os.path.abspath(raiz)
             chave_raiz = os.path.normcase(raiz)
             if chave_raiz in raizes_visitadas or not os.path.isdir(raiz):
                 continue
             raizes_visitadas.add(chave_raiz)
-            if chave_raiz not in {os.path.normcase(item) for item in diretorios}:
-                diretorios.append(raiz)
-            for pasta, subpastas, arquivos in os.walk(raiz):
-                subpastas[:] = [
-                    nome for nome in subpastas
-                    if nome.lower() not in {"__pycache__", ".git"}
-                ]
-                nomes = {nome.lower() for nome in arquivos}
-                if nomes & nomes_binarios:
-                    if pasta not in diretorios:
-                        diretorios.append(pasta)
-                    agente = next(
-                        (
-                            nome for nome in arquivos
-                            if nome.lower() == "winpty-agent.exe"
-                        ),
-                        None,
-                    )
-                    if agente and agente_encontrado is None:
-                        agente_encontrado = os.path.join(pasta, agente)
+            if raiz_meipass and chave_raiz == os.path.normcase(raiz_meipass):
+                pastas = [raiz, os.path.join(raiz, "winpty")]
+            else:
+                pastas = []
+                for pasta, subpastas, _ in os.walk(raiz):
+                    subpastas[:] = [
+                        nome for nome in subpastas
+                        if nome.lower() not in {"__pycache__", ".git"}
+                    ]
+                    pastas.append(pasta)
+
+            for pasta in pastas:
+                if not os.path.isdir(pasta):
+                    continue
+                try:
+                    arquivos = os.listdir(pasta)
+                except OSError:
+                    continue
+                por_nome = {nome.lower(): nome for nome in arquivos}
+                if not (por_nome.keys() & nomes_binarios):
+                    continue
+                if pasta not in diretorios:
+                    diretorios.append(pasta)
+                agente = por_nome.get("winpty-agent.exe")
+                if agente and agente_encontrado is None:
+                    agente_encontrado = os.path.join(pasta, agente)
 
         self.winpty_agent_path = agente_encontrado
-        path_atual = env.get("PATH", os.environ.get("PATH", ""))
-        partes_path = [parte for parte in path_atual.split(os.pathsep) if parte]
-        conhecidos = {os.path.normcase(os.path.abspath(parte)) for parte in partes_path}
+        prefixo = []
+        conhecidos = set()
         for caminho in diretorios:
             normalizado = os.path.normcase(os.path.abspath(caminho))
             if normalizado not in conhecidos:
-                partes_path.append(caminho)
+                prefixo.append(caminho)
                 conhecidos.add(normalizado)
-        novo_path = os.pathsep.join(partes_path)
-        env["PATH"] = novo_path
-        os.environ["PATH"] = novo_path
+
+        def preceder_path(path_atual):
+            partes = [parte for parte in path_atual.split(os.pathsep) if parte]
+            partes_filtradas = [
+                parte for parte in partes
+                if os.path.normcase(os.path.abspath(parte)) not in conhecidos
+            ]
+            return os.pathsep.join(prefixo + partes_filtradas)
+
+        env["PATH"] = preceder_path(env.get("PATH", os.environ.get("PATH", "")))
+        os.environ["PATH"] = preceder_path(os.environ.get("PATH", ""))
 
         adicionar_dll = getattr(os, "add_dll_directory", None)
         if callable(adicionar_dll):

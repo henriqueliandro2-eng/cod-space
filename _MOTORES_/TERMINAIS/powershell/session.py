@@ -254,15 +254,13 @@ class SessionMixin:
     def _ao_timeout_setup(self):
         backend = self._pty_backend
         if backend is not None and backend.mode == "winpty":
-            diagnostico = backend.diagnostico_estado()
-            if not diagnostico.get("is_alive", False):
-                _, motivo_sinalizado = backend.obter_falha_winpty()
-                motivo = (
-                    motivo_sinalizado
-                    or "WinPTY morreu após spawn"
-                )
-                self._ativar_fallback_qprocess(motivo)
+            if backend.esta_ativo():
+                self._setup_watchdog.start(2500)
                 return
+            _, motivo_sinalizado = backend.obter_falha_winpty()
+            motivo = motivo_sinalizado or "WinPTY morreu após spawn"
+            self._ativar_fallback_qprocess(motivo)
+            return
         if not self._suprimindo_setup:
             return
         self._suprimindo_setup = False
